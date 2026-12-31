@@ -6,7 +6,7 @@ import { Text } from '../components/Typography';
 import { AlertTriangleIcon, BoltIcon, CheckCircleIcon, CpuIcon, IconBadge, ShieldCheckIcon, WifiIcon } from '../components/Icons';
 import { Card, Header, Page, Primary, ui, useToast } from '../components/UI';
 import { currentFaults, riderFault } from '../protocol/engineering';
-import { modeForGearLevel } from '../protocol/ebikeProtocol';
+import { modeForGearLevel, resolveGearCount } from '../protocol/ebikeProtocol';
 import { useEbike } from '../store/EbikeContext';
 import { accents, badges, modeFor } from '../theme/tokens';
 
@@ -23,7 +23,7 @@ export default function DiagnosticsScreen() {
   const firmware = [fw?.variant, fw?.name].join(' ');
   const drive = !api ? '演示系统' : /sensorless/i.test(firmware) ? '无感静音驱动' :
     /hall/i.test(firmware) ? '霍尔伺服驱动' : '待识别';
-  const gear = modeForGearLevel(ctrl?.gear, limits?.snap?.gears ?? 5);
+  const gear = modeForGearLevel(ctrl?.gear, resolveGearCount(ctrl, limits, !!api));
   const link = { lan: '局域网直连', cloud: '云端互联', demo: '体验模式' }[prefs.connectionMode];
   const grid = [
     ['驱动类型', drive, CpuIcon, badges.indigo],

@@ -5,6 +5,7 @@ import { ActivityIcon, BoltIcon, FlameIcon, LeafIcon, PowerIcon, SignalBars, Spa
 import { OptionCard } from '../components/OptionCard';
 import { Text } from '../components/Typography';
 import { backHome, Header, Page, Primary, ui, useToast } from '../components/UI';
+import { resolveGearCount } from '../protocol/ebikeProtocol';
 import { useEbike } from '../store/EbikeContext';
 import { assistBadges, ASSIST_MODES, type AssistMode } from '../theme/tokens';
 
@@ -20,7 +21,7 @@ export default function AssistModeScreen() {
     focused.current = true;
     return () => { focused.current = false; };
   }, []));
-  const count = api && limits?.snap?.gears === 3 ? 3 : 5;
+  const count = resolveGearCount(ctrl, limits, !!api);
   const options = ASSIST_MODES.slice(0, count + 1);
   const choice = selection ?? prefs.assistMode;
   const selected = options.some(m => m.id === choice) ? choice : 'SPORT';
@@ -37,7 +38,8 @@ export default function AssistModeScreen() {
     <Header title="助力档位" />
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 11, paddingVertical: 10 }}>
       <Text style={{ color: theme.textSecondary, fontSize: 14, lineHeight: 22, paddingHorizontal: 3, marginBottom: 6 }}>
-        选择助力档位，确认后同步至车辆控制器。{count === 3 && '当前为 3 档配置。'}
+        当前为 {count} 档配置（0–{count} 档）
+        {ctrl?.display_online && !ctrl.owned_by_display && '\n与实体码表共存：最后一次操作生效'}
       </Text>
       {ctrl?.owned_by_display && <View style={{ padding: 15, backgroundColor: dark ? '#3A2B19' : '#FFF3D9', borderRadius: 16 }}>
         <Text style={{ fontSize: 14, lineHeight: 22, color: dark ? '#FFCF80' : '#844308' }}>

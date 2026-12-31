@@ -1,7 +1,8 @@
-import { VCH_PRESETS, type Tasks, type CalibrationInput, type LimitsInput, type Preset } from '../protocol/ebikeProtocol';
-import { factoryLimits } from '../protocol/engineering';
+import { resolveGearCount, VCH_PRESETS, type Tasks, type CalibrationInput, type LimitsInput, type Preset } from '../protocol/ebikeProtocol';
+import { draftOf, factoryLimits, gearDraft, validateLimits } from '../protocol/engineering';
 
 const ready = { stage: 'ready', updated_at: 0, message: '演示数据' };
+const demoLimits = validateLimits(gearDraft(draftOf(factoryLimits), 5)).values;
 const motor = { rs_mOhm: 127, vleg_mv: 769, ld_uH: 200, lq_uH: 216, psif_0p01mwb: 1351, cal: 0, saved: 0 };
 const calibration = { vbus_v: 40.1, vraw: 2650, vcal_q12: 4252, scale_q10: 1479, pgnd: 1,
   ia_a: 0, ib_a: 0, ic_a: 0, za: 2049, zb: 2046, zc: 2048, ra: 2048, rb: 2047, rc: 2049,
@@ -16,9 +17,10 @@ type DemoTasks = Omit<Tasks,'status' | 'webtest'>;
 // Deliberately has no HTTP transport. State belongs to one demo connection.
 export class DemoConsole {
   data: DemoTasks = {
-    ctrl: { ...ready, gear: 3, drive: 0, kmh: 0, vbus_v: 40.1, ibus_a: 0, fault_hex: '0x0000',
+    ctrl: { ...ready, gear: 3, gear_count: demoLimits.gears, display_online: false, brake_active: false,
+      app_gear_override: false, drive: 0, kmh: 0, vbus_v: 40.1, ibus_a: 0, fault_hex: '0x0000',
       moe: false, boot: 1, owned_by_display: false, light: false, esp_connected: true },
-    limits: { ...ready, snap: factoryLimits, defaults: { ...factoryLimits,
+    limits: { ...ready, snap: demoLimits, defaults: { ...factoryLimits,
       g3_default: [60,70,100], v3_default: [20,25,0], a3_default: [65,100,135],
       g5_default: [55,65,75,88,100], v5_default: [18,22,25,30,0], a5_default: [60,80,100,120,135] } },
     cal: { ...ready, snap: calibration },
@@ -37,7 +39,8 @@ export class DemoConsole {
   ctrlStatus = async () => this.data.ctrl;
   ctrlStat = async () => ({ ok: true, error: null, ctrl: this.data.ctrl });
   ctrlGear = async (gear: number) => {
-    if (!Number.isInteger(gear) || gear < 0 || gear > 5) throw new RangeError('档位范围为 0–5');
+    const count = resolveGearCount(this.data.ctrl, this.data.limits, false);
+    if (!Number.isInteger(gear) || gear < 0 || gear > count) throw new RangeError('档位范围为 0–' + count);
     this.patch('ctrl', { gear });
     return this.ctrlStat();
   };
@@ -47,8 +50,13 @@ export class DemoConsole {
   };
   vchSet = async (channels: number[]) => this.patch('vch', { channels });
   limitsRead = async () => this.patch('limits', { message: '已读取模拟参数' });
-  limitsReset = async () => this.patch('limits', { snap: factoryLimits, message: '演示参数已恢复' });
-  limitsSave = async (snap: LimitsInput) => this.patch('limits', { snap, message: '已保存至本次演示' });
+  private setLimits(snap: LimitsInput, message: string) {
+    const { gear } = this.data.ctrl;
+    this.patch('limits', { snap, message });
+    this.patch('ctrl', { gear_count: snap.gears, gear: gear == null ? null : Math.min(gear, snap.gears) });
+  }
+  limitsReset = async () => this.setLimits(factoryLimits, '演示参数已恢复');
+  limitsSave = async (snap: LimitsInput) => this.setLimits(snap, '已保存至本次演示');
   calRead = async () => this.patch('cal', { message: '已读取模拟采样' });
   calReset = async () => this.patch('cal', { snap: calibration, stage: 'ready', message: '演示校准已恢复' });
   calSave = async (input: CalibrationInput) => this.patch('cal', { snap: { ...calibration,

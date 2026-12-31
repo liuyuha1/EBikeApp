@@ -19,6 +19,7 @@ import {
 import { RideAirflowSkia } from '../components/RideAirflowSkia';
 import { Text } from '../components/Typography';
 import { backHome, SpringPressable, ui, useToast } from '../components/UI';
+import { resolveGearCount } from '../protocol/ebikeProtocol';
 import { useBikeSettings, useEbike } from '../store/EbikeContext';
 import { distanceIn, durationText } from '../store/ride';
 import { ASSIST_MODES, modeFor, type AssistMode, type SceneTone } from '../theme/tokens';
@@ -123,7 +124,7 @@ const GearSwitcher = memo(function GearSwitcher({ count, tone }: { count: 3 | 5;
 
 export default function LiveRideScreen() {
   const { prefs, updatePrefs, liveSpeedShared, telemetry: t, rideSession: ride, reduceMotion, samples,
-    togglePause, endRide, streaming, ready, connected, api, limits, gpsStatus } = useEbike();
+    togglePause, endRide, streaming, ready, connected, api, ctrl, limits, gpsStatus } = useEbike();
   const { height, width } = useWindowDimensions();
   const { top, bottom } = useSafeAreaInsets();
   const focused = useIsFocused();
@@ -207,7 +208,7 @@ export default function LiveRideScreen() {
         </View>
       </SpringPressable>
       <View style={{ marginTop: compact ? 7 : 16, minHeight: 111 }}>
-        <GearSwitcher count={api && limits?.snap?.gears === 3 ? 3 : 5} tone={scene.tone} />
+        <GearSwitcher count={resolveGearCount(ctrl, limits, !!api)} tone={scene.tone} />
       </View>
       <View style={{ flex: 1, minHeight: compact ? 4 : 16 }} />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: compact ? 10 : 19 }}>

@@ -39,14 +39,27 @@ export type SignalKey = typeof SIGNAL_CATALOG[number]['key'];
 export const CONSUMER_RIDE_CHANNELS = [16, 22, 6, 23, 4, 19, 7, 21];
 
 const gearModes: AssistMode[] = ['OFF', 'ECO', 'NORM', 'SPORT', 'TURBO', 'SMART'];
+
+export function resolveGearCount(
+  ctrl?: { gear_count?: number | null; gear?: number | null } | null,
+  limits?: { snap?: { gears?: number | null } | null } | null,
+  isLive = true,
+): 3 | 5 {
+  if (ctrl?.gear_count === 3 || ctrl?.gear_count === 5) return ctrl.gear_count;
+  const gears = limits?.snap?.gears;
+  if (gears === 3 || gears === 5) return gears;
+  if (ctrl?.gear != null && ctrl.gear > 3) return 5;
+  return isLive ? 3 : 5;
+}
+
 export function gearLevelForMode(mode: AssistMode, gearCount: 3 | 5) {
-  return Math.min(gearCount, gearModes.indexOf(mode));
+  return Math.max(0, Math.min(gearCount, gearModes.indexOf(mode)));
 }
 
 export function modeForGearLevel(level: number | null | undefined, _gearCount: 3 | 5): AssistMode | null {
   // A reported level is authoritative even before the gear configuration has refreshed.
-  if (level == null || !Number.isInteger(level) || level < 0 || level > 5) return null;
-  return gearModes[level];
+  if (level == null || !Number.isInteger(level) || level < 0) return null;
+  return gearModes[Math.min(level, 5)];
 }
 
 type SpeedReading = { speed: number; hasSpeed: boolean; source: 'wheel' | 'stat' | 'rpm' | 'none' };
@@ -192,6 +205,10 @@ export type Preset = {
 export interface Tasks {
   ctrl: Task & {
     gear: number | null; drive: number | null; kmh: number | null;
+    gear_count?: number | null;
+    display_online?: boolean;
+    brake_active?: boolean;
+    app_gear_override?: boolean;
     vbus_v: number | null; ibus_a: number | null; fault_hex: string | null;
     moe: boolean | null; boot: number | null; owned_by_display: boolean; light: boolean | null;
   };

@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, Ellipse, RadialGradient, Stop } from 'react-native-svg';
 import { BIKE_HERO } from '../assets/motinova';
 import { HeadlightButton } from '../components/HeadlightButton';
-import { BatteryIcon, BoltIcon, ChevronRightIcon, GearIcon, MotinovaWordmark, PlayIcon, SignalBars } from '../components/Icons';
+import { BatteryIcon, BoltIcon, ChevronRightIcon, MotinovaWordmark, PlayIcon, SignalBars } from '../components/Icons';
 import { tabBarHeight } from '../components/TabBar';
 import { Text } from '../components/Typography';
 import { Card, Page, Primary, SpringPressable, ui } from '../components/UI';
@@ -82,15 +82,21 @@ const Dashboard = memo(function Dashboard({ connected, riding, soc, range, trip 
   connected: boolean; riding: boolean; soc: number | null; range: number; trip: string;
 }) {
   const { theme, prefs, dark, startRide } = useBikeSettings();
-  const { unit, connectionMode, vehicleName, assistMode } = prefs;
+  const { unit, vehicleName, assistMode } = prefs;
   const { width, height } = useWindowDimensions();
   const { top, bottom } = useSafeAreaInsets();
   const usable = height - top - tabBarHeight(bottom);
   const compact = usable < 695;
   const short = usable < 635;
-  const controlsHeight = short ? 462 : compact ? 488 : 538;
-  const heroHeight = Math.max(124, Math.min((Math.min(width, 620) - 36) / 1.69, usable - controlsHeight));
-  const demo = connectionMode === 'demo';
+  const tight = usable < 544;
+  const gap = tight ? 6 : short ? 8 : compact ? 11 : 15;
+  const cardGap = tight ? 8 : compact ? 12 : 16;
+  const cardPadding = tight ? 8 : compact ? 14 : 19;
+  const paddingTop = short ? 6 : 12;
+  // Reserve the single header, buttons and card content, then account for their spacing.
+  const controlsHeight = 310 + 2 * cardPadding + 3 * cardGap + paddingTop + 10 + 4 * gap;
+  const heroHeight = Math.max(96, Math.min((Math.min(width, 620) - 36) / 1.69, usable - controlsHeight));
+  const statusColor = connected ? theme.switchGreen : dark ? '#FF453A' : '#FF3B30';
   const mode = modeFor(assistMode);
   const available = soc != null;
   const metrics = [
@@ -101,34 +107,30 @@ const Dashboard = memo(function Dashboard({ connected, riding, soc, range, trip 
   const pill = { ...styles.pill, ...(!dark && ui.shadow), backgroundColor: theme.card, borderColor: theme.cardBorder };
   return <Page tab>
     <ScrollView showsVerticalScrollIndicator={false}
-      contentContainerStyle={{ flexGrow: 1, gap: short ? 8 : compact ? 11 : 15, paddingTop: short ? 6 : 12, paddingBottom: 10 }}>
-      <View style={ui.between}>
-        <Text accessibilityRole="header" style={[ui.largeTitle, { color: theme.ink }]}>首页</Text>
-        <View style={[ui.row, { gap: 4 }]}>
-          <SpringPressable onPress={() => router.push('/connect')} style={{ justifyContent: 'center', minHeight: 44 }}>
-            <View style={[ui.row, { gap: 7, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: theme.card }]}>
-              <View style={[styles.dot, { backgroundColor: demo ? theme.brand : connected ? accents.ECO : theme.textTertiary }]} />
-              <Text style={{ color: theme.ink, fontSize: 13, fontWeight: '500' }}>
-                {demo ? '体验模式' : connected ? '已连接' : '未连接'}
-              </Text>
+      contentContainerStyle={{ flexGrow: 1, gap, paddingTop, paddingBottom: 10 }}>
+      <View style={{ gap: 2, zIndex: 1 }}>
+        <View style={[ui.between, { gap: 10 }]}>
+          <SpringPressable accessibilityLabel={'编辑车辆名称，' + vehicleName} onPress={() => router.navigate('/profile')}
+            style={[ui.row, { flexShrink: 1, minHeight: 44, gap: 5 }]}>
+            <Text accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit
+              style={[ui.largeTitle, { color: theme.ink, flexShrink: 1 }]}>{vehicleName}</Text>
+            <View><ChevronRightIcon color={theme.textTertiary} size={17} /></View>
+          </SpringPressable>
+          <SpringPressable accessibilityLabel={connected ? '已连接，管理连接' : '未连接，前往连接'}
+            onPress={() => router.push('/connect')} style={styles.connection}>
+            <View style={[styles.surface, !dark && ui.shadow, { backgroundColor: theme.card, borderColor: theme.cardBorder }]}>
+              <View style={[styles.halo, { backgroundColor: statusColor }]} />
+              <View style={[styles.dot, { backgroundColor: statusColor }]} />
             </View>
           </SpringPressable>
-          <SpringPressable accessibilityLabel="设置" onPress={() => router.navigate('/profile')} style={ui.round}>
-            <GearIcon color={theme.ink} size={22} />
-          </SpringPressable>
+        </View>
+        <View style={[ui.between, { gap: 8, paddingRight: 5 }]}>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: theme.textSecondary, fontSize: 14, flexShrink: 1 }}>
+            {mode.title} · {mode.level}
+          </Text>
+          <MotinovaWordmark size={Math.min(98, width * 0.25)} color={theme.textSecondary} />
         </View>
       </View>
-      <SpringPressable accessibilityLabel={'编辑车辆名称，' + vehicleName} onPress={() => router.navigate('/profile')}
-        style={[ui.between, { zIndex: 1, gap: 10, paddingHorizontal: 2 }]}>
-        <View style={{ flex: 1, gap: 4 }}>
-          <View style={[ui.row, { gap: 5 }]}>
-            <Text numberOfLines={1} style={{ color: theme.ink, flexShrink: 1, fontSize: 21, fontWeight: '600' }}>{vehicleName}</Text>
-            <ChevronRightIcon color={theme.textTertiary} size={17} />
-          </View>
-          <Text style={{ color: theme.textSecondary, fontSize: 14 }}>{mode.title} · {mode.level}</Text>
-        </View>
-        <MotinovaWordmark size={Math.min(110, width * 0.28)} color={theme.textSecondary} />
-      </SpringPressable>
       <BikeStudio height={heroHeight} />
       <View style={[ui.row, { gap: 12, justifyContent: 'center', marginTop: 7 }]}>
         <HeadlightButton label color={theme.ink} style={{ ...pill, flex: 0.82 }} />
@@ -141,7 +143,7 @@ const Dashboard = memo(function Dashboard({ connected, riding, soc, range, trip 
           <SignalBars color={mode.color} level={mode.bars} />
         </SpringPressable>
       </View>
-      <Card style={{ gap: compact ? 12 : 16, paddingVertical: compact ? 14 : 19 }}>
+      <Card style={{ gap: cardGap, paddingVertical: cardPadding }}>
         <View style={[ui.between, { gap: 8 }]}>
           <View style={{ gap: 3 }}>
             <View style={[ui.row, { gap: 5 }]}>
@@ -159,7 +161,7 @@ const Dashboard = memo(function Dashboard({ connected, riding, soc, range, trip 
           </Text>
         </View>
         <ChargeBar soc={soc ?? 0} />
-        <View style={[ui.row, { borderTopColor: theme.line, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: compact ? 12 : 16 }]}>
+        <View style={[ui.row, { borderTopColor: theme.line, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: cardGap }]}>
           {metrics.map(([label, value], i) => <SpringPressable key={label}
             onPress={() => i ? router.navigate('/details') : router.push('/assist')}
             style={{ flex: 1, minHeight: 44, alignItems: 'center', gap: 7, borderLeftColor: theme.line, borderLeftWidth: i ? StyleSheet.hairlineWidth : 0 }}>
@@ -177,7 +179,11 @@ const Dashboard = memo(function Dashboard({ connected, riding, soc, range, trip 
 });
 
 const styles = StyleSheet.create({
-  dot: { width: 7, height: 7, borderRadius: 4 },
+  connection: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  surface: { width: 34, height: 34, borderRadius: 17, borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center', justifyContent: 'center' },
+  halo: { position: 'absolute', width: 18, height: 18, borderRadius: 9, opacity: 0.15 },
+  dot: { width: 10, height: 10, borderRadius: 5 },
   pill: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 999, minHeight: 50, gap: 7, paddingHorizontal: 8,
     justifyContent: 'center' },
 });

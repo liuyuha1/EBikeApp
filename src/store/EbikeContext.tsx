@@ -4,11 +4,12 @@ import { AppState, useColorScheme } from 'react-native';
 import { useReducedMotion, useSharedValue, withTiming, Easing, type SharedValue } from 'react-native-reanimated';
 import {
   decodeEbwsPacket, EbikeApiClient, SIGNAL_CATALOG, TelemetryRingBuffer, validChannels,
-  CONSUMER_RIDE_CHANNELS, gearLevelForMode, modeForGearLevel, resolveLiveSpeed,
+  CONSUMER_RIDE_CHANNELS, gearLevelForMode, modeForGearLevel, resolveGearCount, resolveLiveSpeed,
   VCH_PRESETS, type SignalKey, type Tasks,
 } from '../protocol/ebikeProtocol';
 import { darkTheme, lightTheme, modeFor, type AssistMode, type Theme } from '../theme/tokens';
 import { currentFaults, riderFault } from '../protocol/engineering';
+import { controllerChanges } from './controllerSync';
 import { DemoConsole } from './demoConsole';
 import { advanceRide, finishRide, idle, newRide, reading, recordGpsSample, Simulator, withGpsSpeed,
   type GpsSample, type Reading, type RideSession } from './ride';
@@ -183,7 +184,8 @@ export function EbikeProvider({ children }: PropsWithChildren) {
   const socketOpen = useRef(false);
   const scopeCustomChannels = useRef(false);
   const pendingGear = useRef<AssistMode | null>(null);
-  const manualGearAt = useRef(0);
+  const lastAppGearCtrlAt = useRef(0);
+  const lastAppLightCtrlAt = useRef(0);
   const gearBusy = useRef(false);
   const lightBusy = useRef(false);
   const diagnosticBusy = useRef(false);
@@ -197,15 +199,18 @@ export function EbikeProvider({ children }: PropsWithChildren) {
   }, []);
 
   const acceptController = useCallback((ctrl: Tasks['ctrl']) => {
-    if (!ctrl || (tasks.current.ctrl?.updated_at ?? 0) > ctrl.updated_at) return;
-    if (tasks.current.ctrl?.updated_at !== ctrl.updated_at) lastCtrl.current = Date.now();
+    const current = tasks.current.ctrl;
+    // A display event may have arrived before an older HTTP response completed.
+    if (current && (current.updated_at ?? 0) > (ctrl.updated_at ?? 0)) return current;
+    if (current?.updated_at !== ctrl.updated_at) lastCtrl.current = Date.now();
     tasks.current = { ...tasks.current, ctrl };
+    return ctrl;
   }, []);
 
   const refreshController = useCallback(async () => {
     const epoch = connection.current;
     const { ctrl } = await (api ?? demo).ctrlStat();
-    if (epoch === connection.current) acceptController(ctrl);
+    if (epoch === connection.current && ctrl) acceptController(ctrl);
   }, [api, demo, acceptController]);
 
   const online = useCallback(() => socketOpen.current &&
@@ -214,10 +219,9 @@ export function EbikeProvider({ children }: PropsWithChildren) {
   const applyAssistMode = useCallback(async (mode: AssistMode): Promise<Feedback> => {
     if (gearBusy.current) return { ok: false, message: '正在切换档位' };
     const epoch = connection.current;
-    const count = api && tasks.current.limits?.snap?.gears === 3 ? 3 : 5;
+    const count = resolveGearCount(tasks.current.ctrl, tasks.current.limits, !!api);
     const level = gearLevelForMode(mode, count);
     const target = modeForGearLevel(level, count) ?? mode;
-    manualGearAt.current = Date.now();
     updatePrefs({ assistMode: target });
     if (api && !online()) {
       pendingGear.current = target;
@@ -229,15 +233,17 @@ export function EbikeProvider({ children }: PropsWithChildren) {
     try {
       const { ctrl } = await (api ?? demo).ctrlGear(level);
       if (epoch !== connection.current) throw new Error();
-      acceptController(ctrl);
-      const actual = modeForGearLevel(ctrl.gear, count);
-      if (ctrl.owned_by_display) {
+      lastAppGearCtrlAt.current = ctrl.updated_at ?? 0;
+      const latest = acceptController(ctrl);
+      const actual = modeForGearLevel(latest.gear, resolveGearCount(latest, tasks.current.limits, !!api));
+      if (ctrl.owned_by_display || latest.owned_by_display) {
         updatePrefs({ assistMode: actual ?? previous });
         return { ok: false, ownedByDisplay: true, message: '实体仪表在线，档位由仪表控制' };
       }
       const confirmed = actual ?? target;
       if (confirmed !== target) updatePrefs({ assistMode: confirmed });
-      return { ok: true, message: (api ? '实车已切至 ' : '已切至 ') + confirmed + ' (' + modeFor(confirmed).level + ')' };
+      const prefix = api && !latest.display_online ? '实车已切至 ' : '已切至 ';
+      return { ok: true, message: prefix + confirmed + ' (' + modeFor(confirmed).level + ')' };
     } catch {
       if (epoch === connection.current) updatePrefs({ assistMode: previous });
       return { ok: false, message: '档位切换失败，请检查车辆连接' };
@@ -255,8 +261,9 @@ export function EbikeProvider({ children }: PropsWithChildren) {
     try {
       const { ctrl } = await (api ?? demo).ctrlLight(next);
       if (epoch !== connection.current) throw new Error();
-      acceptController(ctrl);
-      const on = ctrl.light ?? next;
+      lastAppLightCtrlAt.current = ctrl.updated_at ?? 0;
+      const latest = acceptController(ctrl);
+      const on = latest.light ?? next;
       updatePrefs({ headlightOn: on });
       return { ok: on === next, message: on ? '大灯已开启' : '大灯已关闭' };
     } catch {
@@ -336,10 +343,19 @@ export function EbikeProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     if (!ready || api) return;
-    const level = gearLevelForMode(assistMode, 5);
+    const level = gearLevelForMode(assistMode, resolveGearCount(demo.data.ctrl, demo.data.limits, false));
     if (demo.data.ctrl.gear !== level) void demo.ctrlGear(level);
     if (demo.data.ctrl.light !== headlightOn) void demo.ctrlLight(headlightOn);
   }, [ready, api, demo, assistMode, headlightOn]);
+
+  const syncControlPrefs = useEffectEvent(() => {
+    const { ctrl, limits } = tasks.current;
+    const changes = controllerChanges(prefs, ctrl, resolveGearCount(ctrl, limits, !!api), {
+      gearBusy: gearBusy.current, pendingGear: pendingGear.current, lastAppGearCtrlAt: lastAppGearCtrlAt.current,
+      lightBusy: lightBusy.current, lastAppLightCtrlAt: lastAppLightCtrlAt.current,
+    });
+    if (changes) updatePrefs(changes);
+  });
 
   useEffect(() => {
     let closed = false;
@@ -350,7 +366,8 @@ export function EbikeProvider({ children }: PropsWithChildren) {
       connection.current++;
       statRead.current = syncBusy.current = diagnosticBusy.current = false;
       lightBusy.current = gearBusy.current = false;
-      lastCtrl.current = nextChannelAttempt.current = manualGearAt.current = 0;
+      lastCtrl.current = nextChannelAttempt.current = 0;
+      lastAppGearCtrlAt.current = lastAppLightCtrlAt.current = 0;
       blockers.current = [];
       lastPacket.current = 0;
       signals.current = {};
@@ -406,8 +423,13 @@ export function EbikeProvider({ children }: PropsWithChildren) {
               resetController();
               tasks.current = {};
             }
-            if (frame.type === 'ctrl') acceptController(frame.data);
-            else tasks.current = { ...tasks.current, [frame.type]: frame.data };
+            if (frame.type === 'ctrl') {
+              const before = tasks.current.ctrl;
+              const ctrl = acceptController(frame.data);
+              if (ctrl.gear !== before?.gear || ctrl.light !== before?.light || ctrl.gear_count !== before?.gear_count) {
+                syncControlPrefs();
+              }
+            } else tasks.current = { ...tasks.current, [frame.type]: frame.data };
             if (Array.isArray(frame.blockers)) blockers.current = frame.blockers;
             else if (Array.isArray(frame.data.blockers)) blockers.current = frame.data.blockers;
             if (frame.type !== 'probe' && Array.isArray(frame.blockers) && tasks.current.probe) {
@@ -464,7 +486,7 @@ export function EbikeProvider({ children }: PropsWithChildren) {
     };
   }, [api, ready, ring, acceptController]);
 
-  // Publish only at UI cadence. No React updates occur inside the socket handlers.
+  // Only discrete control changes bypass the 100 ms telemetry cadence.
   useEffect(() => {
     if (!ready) return;
     let previous = Date.now();
@@ -478,17 +500,12 @@ export function EbikeProvider({ children }: PropsWithChildren) {
       if (!api) {
         demo.tick(now);
         tasks.current = demo.data;
-      } else if (online()) {
-        void syncController(now);
-        const ctrl = tasks.current.ctrl;
-        const mode = modeForGearLevel(ctrl?.gear, tasks.current.limits?.snap?.gears ?? 5);
-        if (mode && mode !== assistMode && !pendingGear.current && !gearBusy.current &&
-            now - manualGearAt.current > 1500) updatePrefs({ assistMode: mode });
-        if (ctrl?.light != null && ctrl.light !== headlightOn && !lightBusy.current)
-          updatePrefs({ headlightOn: ctrl.light });
       }
       const streaming = !!api && now - lastPacket.current < 1500;
       const connected = !api || online();
+      if (api && connected) void syncController(now);
+      // Also reconcile HTTP replies, changed limits and frames deferred during a command.
+      syncControlPrefs();
       // An old stat must never keep adding distance after telemetry stops.
       const freshStat = connected && now - lastCtrl.current < 4000;
       const active = !!ride || streaming || freshStat;
@@ -536,7 +553,7 @@ export function EbikeProvider({ children }: PropsWithChildren) {
     const timer = setInterval(tick, 100);
     return () => { refreshTick.current = null; clearInterval(timer); };
   }, [api, assistMode, demo, liveSpeedShared, ready, reduceMotion, sim, syncController, online,
-    headlightOn, updatePrefs, wheelCircMm, motorGearRatio, prefs.gpsEnabled, activity]);
+    wheelCircMm, motorGearRatio, prefs.gpsEnabled, activity]);
 
   const startRide = useCallback(() => {
     if (scopeCustomChannels.current) nextChannelAttempt.current = 0;
