@@ -23,11 +23,12 @@ export default function OtaPanel() {
     return ()=>{active=false;};
   },[controller,reload]);
   async function upload() {
-    const result=await DocumentPicker.getDocumentAsync({type:'*/*',multiple:false,copyToCacheDirectory:true});
+    const result=await DocumentPicker.getDocumentAsync({type:'*/*',multiple:false,copyToCacheDirectory:true,base64:false});
     if (result.canceled) return;
-    const {name,uri}=result.assets[0];
+    const {name,uri,file:browserFile}=result.assets[0];
+    if (browserFile) URL.revokeObjectURL(uri);
     if (!/\.bin$/i.test(name)) throw new Error('请选择 .bin 固件文件');
-    const file=new File(uri);
+    const file=browserFile ?? new File(uri);
     if (file.size<236 || file.size>59376) throw new Error('固件大小应为 236–59376 字节');
     await controller.otaUpload(name,await file.arrayBuffer());
   }

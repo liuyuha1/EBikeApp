@@ -3,13 +3,14 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Redirect, router, useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Animated, {
   cancelAnimation, Easing, FadeInDown, FadeOutUp, useAnimatedStyle, useFrameCallback,
   useSharedValue, withRepeat, withTiming, type FrameInfo,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SCENES } from '../assets/motinova';
+import { confirmAction } from '../components/dialogs';
 import { HeadlightButton } from '../components/HeadlightButton';
 import {
   ActivityIcon, BatteryIcon, ChevronDownIcon, ChevronLeftIcon, ClockIcon, MapPinIcon,
@@ -28,7 +29,8 @@ const colors = {
 };
 
 function KeepAwakeGuard() {
-  useKeepAwake();
+  // Web may deny a wake lock, leaving no lock to release on unmount.
+  useKeepAwake(undefined, { suppressDeactivateWarnings: Platform.OS === 'web' });
   return null;
 }
 
@@ -145,10 +147,9 @@ export default function LiveRideScreen() {
   ] as const;
   const action = { ...styles.action, backgroundColor: surface };
   function finish() {
-    Alert.alert('结束本次骑行？', '骑行记录将保存到骑行详情。', [
-      { text: '继续骑行', style: 'cancel' },
-      { text: '结束骑行', onPress: () => { setFinished(true); endRide(); router.replace('/details'); } },
-    ]);
+    confirmAction('结束本次骑行？', '骑行记录将保存到骑行详情。', {
+      text: '结束骑行', onPress: () => { setFinished(true); endRide(); router.replace('/details'); },
+    }, '继续骑行');
   }
   return <View style={{ flex: 1, backgroundColor: sky, overflow: 'hidden' }}>
     {focused && <StatusBar style={night ? 'light' : 'dark'} />}

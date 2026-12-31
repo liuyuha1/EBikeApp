@@ -1,7 +1,8 @@
 import { router, type Href } from 'expo-router';
 import { useRef, useState, type ComponentType, type ReactNode } from 'react';
-import { Alert, Switch, Text, TextInput, View, type TextStyle } from 'react-native';
+import { Switch, Text, TextInput, View, type TextStyle } from 'react-native';
 import { useBikeSettings } from '../store/EbikeContext';
+import { confirmAction, showMessage } from './dialogs';
 import { ChevronRightIcon, type IconProps } from './Icons';
 import { Card, SpringPressable, ui } from './UI';
 
@@ -116,12 +117,12 @@ export function useCommand() {
     if (lock.current && !urgent) return;
     if (!urgent) { lock.current = true; setBusy(true); }
     try { await job(); }
-    catch (error) { Alert.alert('操作失败',error instanceof Error ? error.message : String(error)); }
+    catch (error) { showMessage('操作失败',error instanceof Error ? error.message : String(error)); }
     finally { if (!urgent) { lock.current = false; setBusy(false); } }
   }
   function confirm(label:string, job:()=>Promise<unknown>, detail = '请确认车辆静止、已切至 0 档，后轮架空且周围无人。') {
     if (!api) return void run(job);
-    Alert.alert(label,detail,[{text:'取消',style:'cancel'},{text:'确认',style:'destructive',onPress:()=>void run(job)}]);
+    confirmAction(label,detail,{text:'确认',style:'destructive',onPress:()=>void run(job)});
   }
   return { busy, run, confirm };
 }

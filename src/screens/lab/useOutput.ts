@@ -1,6 +1,7 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef } from 'react';
-import { Alert, AppState } from 'react-native';
+import { AppState } from 'react-native';
+import { showMessage } from '../../components/dialogs';
 
 // Only stop outputs initiated here. An emergency stop must never queue behind a start.
 export function useOutput(finished = false) {
@@ -20,7 +21,7 @@ export function useOutput(finished = false) {
   },[]);
   useFocusEffect(useCallback(()=>{
     function release() {
-      void stop().catch(()=>Alert.alert('无法确认输出已停止','请立即检查车端状态。'));
+      void stop().catch(()=>showMessage('无法确认输出已停止','请立即检查车端状态。'));
     }
     const sub=AppState.addEventListener('change',state=>{if(state!=='active') release();});
     return ()=>{sub.remove();release();};
