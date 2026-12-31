@@ -1,140 +1,238 @@
+import { useKeepAwake } from 'expo-keep-awake';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Redirect, router } from 'expo-router';
+import { Redirect, router, useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { memo, useEffect, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import Animated, {
+  cancelAnimation, Easing, FadeInDown, FadeOutUp, useAnimatedStyle, useFrameCallback,
+  useSharedValue, withRepeat, withTiming, type FrameInfo,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SCENES } from '../assets/motinova';
-import { BatteryIcon, ChevronLeftIcon, ChevronRightIcon, SquareIcon, ThermometerIcon, WifiIcon, WindIcon } from '../components/Icons';
+import { HeadlightButton } from '../components/HeadlightButton';
+import {
+  ActivityIcon, BatteryIcon, ChevronDownIcon, ChevronLeftIcon, ClockIcon, MapPinIcon,
+  PauseIcon, SignalBars, SquareIcon, ThermometerIcon, WifiIcon, WindIcon,
+} from '../components/Icons';
 import { RideAirflowSkia } from '../components/RideAirflowSkia';
-import { backHome, ui } from '../components/UI';
-import { useEbike } from '../store/EbikeContext';
+import { backHome, SpringPressable, ui, useToast } from '../components/UI';
+import { useBikeSettings, useEbike } from '../store/EbikeContext';
 import { distanceIn, durationText } from '../store/ride';
-import { modeFor } from '../theme/tokens';
+import { ASSIST_MODES, modeFor, type AssistMode, type SceneTone } from '../theme/tokens';
 
-function FadeIn({ index, still }: { index: number; still: boolean }) {
-  const alpha = useSharedValue(still ? 1 : 0);
-  const style = useAnimatedStyle(() => ({ opacity: alpha.value }));
-  return <Animated.Image source={SCENES[index]} style={[StyleSheet.absoluteFill, styles.scene, style]}
-    onLoad={() => alpha.set(withTiming(1, { duration: still ? 0 : 900 }))} />;
+const colors = {
+  day: { ink: '#0D243C', pill: '#0D2744', surface: '#F4FAFFF0', halo: '#E4F5FFCC', sky: '#D8F1FF' },
+  warm: { ink: '#2C150B', pill: '#381A0E', surface: '#FFF1DDF0', halo: '#FFEBBED9', sky: '#FAD6A7' },
+  night: { ink: '#F8FAFC', pill: '#0C1526D9', surface: '#152237CC', halo: '#03233F99', sky: '#10243E' },
+};
+
+function KeepAwakeGuard() {
+  useKeepAwake();
+  return null;
 }
 
-const Backdrop = memo(function Backdrop({ index, still }: { index: number; still: boolean }) {
-  const [previous, setPrevious] = useState(index);
+function SceneLayer({ index, base, commit }: { index: number; base: boolean; commit: (index: number) => void }) {
+  const alpha = useSharedValue(base ? 1 : 0);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const fade = useAnimatedStyle(() => ({ opacity: alpha.value }));
+  return <Animated.Image source={SCENES[index]} resizeMode="cover" fadeDuration={0}
+    style={[styles.scene, fade]} onLoad={() => {
+      if (base) return;
+      alpha.set(withTiming(1, { duration: 850, easing: Easing.inOut(Easing.cubic) }));
+      timer.current = setTimeout(() => commit(index), 900);
+    }} />;
+}
+
+const Backdrop = memo(function Backdrop({ index, still, paused }: { index: number; still: boolean; paused: boolean }) {
+  const [base, setBase] = useState(index);
+  const elapsed = useSharedValue(0);
+  useFrameCallback(useCallback(({ timeSincePreviousFrame }: FrameInfo) => {
+    'worklet';
+    if (!still && !paused) elapsed.set((elapsed.get() + Math.min(50, timeSincePreviousFrame ?? 0)) % 48000);
+  }, [elapsed, still, paused]));
+  const drift = useAnimatedStyle(() => ({
+    transform: [{ scale: still ? 1.01 : 1.01 + 0.0225 * (1 - Math.cos(elapsed.value * Math.PI / 24000)) }],
+  }));
+  const layers = still || base === index ? [index] : [base, index];
+  return <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, drift]}>
+    {layers.map((id, i) => <SceneLayer key={id} index={id} base={i === 0} commit={setBase} />)}
+  </Animated.View>;
+});
+
+const StatusDot = memo(function StatusDot({ paused, color }: { paused: boolean; color: string }) {
+  const { reduceMotion } = useBikeSettings();
+  const pulse = useSharedValue(0);
   useEffect(() => {
-    const timer = setTimeout(() => setPrevious(index), still ? 0 : 1050);
-    return () => clearTimeout(timer);
-  }, [index, still]);
-  return (
-    <View style={StyleSheet.absoluteFill}>
-      <Image style={[StyleSheet.absoluteFill, styles.scene]} source={SCENES[previous]} />
-      {index !== previous && <FadeIn key={index} index={index} still={still} />}
-    </View>
-  );
+    pulse.set(paused || reduceMotion ? 0 : withRepeat(withTiming(1, { duration: 1150 }), -1, true));
+    return () => cancelAnimation(pulse);
+  }, [paused, reduceMotion, pulse]);
+  const motion = useAnimatedStyle(() => ({ opacity: 0.28 - 0.22 * pulse.value, transform: [{ scale: 1.4 + pulse.value }] }));
+  return <View style={[styles.dot, { backgroundColor: color }]}>
+    <Animated.View style={[styles.dot, { backgroundColor: color }, motion]} />
+  </View>;
+});
+
+const GearSwitcher = memo(function GearSwitcher({ count, tone }: { count: 3 | 5; tone: SceneTone }) {
+  const { prefs, applyAssistMode, reduceMotion } = useBikeSettings();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  const mode = modeFor(prefs.assistMode);
+  const { pill, surface, ink } = colors[tone];
+  async function switchGear(id: AssistMode) {
+    setBusy(true);
+    const result = await applyAssistMode(id);
+    setBusy(false);
+    setOpen(false);
+    toast(result.ownedByDisplay ? '实体仪表接管档位' : result.message);
+  }
+  return <View style={{ alignItems: 'center', gap: 9 }}>
+    <SpringPressable haptic accessibilityLabel={'切换助力档位，' + mode.id} accessibilityState={{ expanded: open, busy }}
+      disabled={busy} onPress={() => setOpen(!open)}
+      style={[ui.row, styles.glass, { backgroundColor: pill, minHeight: 46, borderRadius: 24, paddingHorizontal: 18, gap: 10 }]}>
+      <SignalBars color={tone === 'night' && mode.id === 'OFF' ? '#DAE9FF' : mode.color} level={mode.bars} />
+      <Text style={[ui.digits, { fontSize: 16, color: '#FFFFFF', letterSpacing: 0.7 }]}>{mode.id}</Text>
+      <Text style={[ui.digits, { color: '#FFFFFFCC' }]}>{mode.level}</Text>
+      {busy ? <ActivityIndicator size="small" color="white" /> :
+        <View style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}><ChevronDownIcon size={18} color="white" /></View>}
+    </SpringPressable>
+    {open && <Animated.View entering={reduceMotion ? undefined : FadeInDown.duration(200)}
+      exiting={reduceMotion ? undefined : FadeOutUp.duration(150)}
+      style={[styles.glass, { maxWidth: '100%', padding: 4, borderRadius: 20, backgroundColor: surface }]}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ alignItems: 'center' }}>
+        {ASSIST_MODES.slice(0, count + 1).map(({ id }) => {
+          const active = id === mode.id;
+          return <SpringPressable key={id} haptic disabled={busy} accessibilityState={{ selected: active }}
+            onPress={() => switchGear(id)} style={[styles.gear, active && { backgroundColor: tone === 'night' ? '#F3F8FF' : pill }]}>
+            <Text maxFontSizeMultiplier={1.15} style={{ fontSize: 11, fontWeight: '800',
+              color: active ? tone === 'night' ? '#142038' : 'white' : ink }}>{id}</Text>
+          </SpringPressable>;
+        })}
+        <SpringPressable disabled={busy} style={styles.gear} onPress={() => { setOpen(false); router.push('/assist'); }}>
+          <Text style={{ fontWeight: '700', fontSize: 12, color: ink }}>全部</Text>
+        </SpringPressable>
+      </ScrollView>
+    </Animated.View>}
+  </View>;
 });
 
 export default function LiveRideScreen() {
-  const { prefs, updatePrefs, liveSpeedShared, telemetry: t, rideSession: ride, reduceMotion,
-    togglePause, endRide, streaming, ready } = useEbike();
-  const { height } = useWindowDimensions();
+  const { prefs, updatePrefs, liveSpeedShared, telemetry: t, rideSession: ride, reduceMotion, samples,
+    togglePause, endRide, streaming, ready, connected, api, limits } = useEbike();
+  const { height, width } = useWindowDimensions();
   const { top, bottom } = useSafeAreaInsets();
+  const focused = useIsFocused();
   const [finished, setFinished] = useState(false);
-  const compact = height - top - bottom < 710;
+  const compact = height - top - bottom < 708;
+  const toast = useToast();
   if (!ready || finished) return null;
   if (!ride) return <Redirect href="/home" />;
   const { airflowEnabled, sceneryEnabled, unit } = prefs;
   const mode = modeFor(prefs.assistMode);
+  const scene = sceneryEnabled ? mode : modeFor('NORM');
+  const { ink, surface, halo, sky } = colors[scene.tone];
+  const night = scene.tone === 'night';
   const paused = ride.paused;
-  const status = t.source === 'demo' ? '演示' : !streaming ? '等待数据' : !t.hasWheel ? '未选轮速通道' : '';
   const wind = airflowEnabled && !reduceMotion;
+  const speed = connected || streaming ? (t.hasWheel ? distanceIn(paused ? 0 : t.speed, unit).toFixed(1) : '0.0') : '—';
   const stats = [
-    ['距离', distanceIn(ride.distance, unit).toFixed(2), unit],
-    ['时长', durationText(ride.duration), ''],
-    ['续航', t.vbus && mode.id !== 'OFF' ? Math.round(distanceIn(t.range, unit)) : '—', unit],
-    ['踏频', t.cadence || (t.source === 'demo' ? 0 : '—'), 'rpm'],
-  ];
-  return (
-    <View style={{ flex: 1, backgroundColor: '#18314D' }}>
-      <StatusBar style="light" />
-      {sceneryEnabled && <Backdrop index={mode.sceneIndex} still={reduceMotion} />}
-      <LinearGradient style={StyleSheet.absoluteFill} colors={['#061325B8', '#08182C4D', '#09152612', '#06101FCC', '#040E1BF5']}
-        locations={[0, 0.27, 0.52, 0.76, 1]} />
-      {wind && <RideAirflowSkia speed={liveSpeedShared} paused={paused} tone={mode.tone} />}
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{
-        flexGrow: 1, paddingHorizontal: 20, paddingTop: top + 8, paddingBottom: bottom + 14,
-        width: '100%', maxWidth: 620, alignSelf: 'center', gap: compact ? 8 : 16,
-      }}>
-        <View style={ui.between}>
-          <Pressable onPress={backHome} accessibilityLabel="返回首页并保留骑行" style={[ui.round, styles.glass]}>
-            <ChevronLeftIcon color="white" />
-          </Pressable>
-          <View style={{ flex: 1, marginLeft: 12, gap: 2 }}>
-            <Text style={[styles.white, ui.heading]}>{paused ? '已暂停' : '骑行中'}</Text>
-            {!!status && <Text style={{ color: '#FFDA98', fontSize: 11 }}>{status}</Text>}
-          </View>
+    [MapPinIcon, '距离', distanceIn(ride.distance, unit).toFixed(2), unit],
+    [ClockIcon, '时长', durationText(ride.duration), ''],
+    [BatteryIcon, '续航', t.vbus && mode.id !== 'OFF' ? Math.round(distanceIn(t.range, unit)) : '—', unit],
+    [ActivityIcon, '踏频', api && samples?.cadence == null ? '—' : Math.round(t.cadence), 'rpm'],
+  ] as const;
+  const action = { ...styles.action, backgroundColor: surface };
+  function finish() {
+    Alert.alert('结束本次骑行？', '骑行记录将保存到骑行详情。', [
+      { text: '继续骑行', style: 'cancel' },
+      { text: '结束骑行', onPress: () => { setFinished(true); endRide(); router.replace('/details'); } },
+    ]);
+  }
+  return <View style={{ flex: 1, backgroundColor: sky, overflow: 'hidden' }}>
+    {focused && <StatusBar style={night ? 'light' : 'dark'} />}
+    {prefs.keepAwake && <KeepAwakeGuard />}
+    <Backdrop key={String(reduceMotion)} index={scene.sceneIndex} paused={paused || !focused} still={reduceMotion} />
+    {wind && <RideAirflowSkia speed={liveSpeedShared} paused={paused || !focused} tone={scene.tone} />}
+    <LinearGradient pointerEvents="none" style={StyleSheet.absoluteFill}
+      colors={['#07132500', '#07132500', '#061323B8', '#040D1DEF']} locations={[0, 0.48, 0.72, 1]} />
+    <ScrollView showsVerticalScrollIndicator={false} bounces={false} contentContainerStyle={{
+      flexGrow: 1, paddingHorizontal: width < 360 ? 12 : 18, paddingTop: top + 6, paddingBottom: Math.max(bottom, 14),
+      width: '100%', maxWidth: 600, alignSelf: 'center',
+    }}>
+      <View style={[ui.row, { gap: width < 360 ? 5 : 9, minHeight: 46 }]}>
+        <SpringPressable onPress={backHome} accessibilityLabel="返回首页并保留骑行" style={[ui.round, { marginLeft: -8 }]}>
+          <ChevronLeftIcon color={ink} size={26} />
+        </SpringPressable>
+        <StatusDot paused={paused} color={paused ? ink : night ? '#73F0CA' : '#007653'} />
+        <Text numberOfLines={1} adjustsFontSizeToFit style={{ flex: 1, fontSize: 16, color: ink, fontWeight: '700' }}>
+          {paused ? '已暂停' : '骑行中'}
+        </Text>
+        <View style={[ui.row, { gap: 3 }]}>
+          <ThermometerIcon color={ink} size={17} />
+          <Text maxFontSizeMultiplier={1.15} style={[ui.digits, { color: ink, fontSize: 13 }]}>{t.temp == null ? '—' : t.temp.toFixed(0)}°C</Text>
+        </View>
+        <View accessible accessibilityLabel={connected ? '已连接' : '未连接'} style={{ opacity: connected ? 1 : 0.38 }}>
+          <WifiIcon size={19} color={ink} />
+        </View>
+        <View style={[ui.row, { gap: 4 }]}>
+          <BatteryIcon color={ink} size={22} />
+          <Text maxFontSizeMultiplier={1.15} style={[ui.digits, { color: ink, fontSize: 13 }]}>{t.vbus ? t.soc + '%' : '—'}</Text>
+        </View>
+      </View>
+      <SpringPressable haptic accessibilityLabel={speed + ' ' + unit + '/h，' + (paused ? '继续骑行' : '暂停骑行')}
+        onPress={togglePause} style={{ alignItems: 'center', paddingTop: compact ? 0 : 14, gap: 1 }}>
+        <Text adjustsFontSizeToFit numberOfLines={1} maxFontSizeMultiplier={1} style={[ui.digits, {
+          fontSize: 112, lineHeight: 125, fontWeight: '800', letterSpacing: -5, paddingRight: 6, color: ink,
+          textShadowColor: halo, textShadowRadius: 14, includeFontPadding: false,
+        }]}>{speed}</Text>
+        <View style={[ui.row, { gap: 10, height: 34 }]}>
+          <Text style={{ color: ink, fontSize: 18, fontWeight: '600', letterSpacing: 1 }}>{unit}/h</Text>
+          {paused && <View style={[ui.row, styles.glass, { gap: 4, backgroundColor: surface, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 17 }]}>
+            <PauseIcon color={ink} size={13} /><Text style={{ color: ink, fontSize: 12, fontWeight: '600' }}>已暂停 · 轻触继续</Text>
+          </View>}
+        </View>
+      </SpringPressable>
+      <View style={{ marginTop: compact ? 7 : 16, minHeight: 111 }}>
+        <GearSwitcher count={api && limits?.snap?.gears === 3 ? 3 : 5} tone={scene.tone} />
+      </View>
+      <View style={{ flex: 1, minHeight: compact ? 4 : 16 }} />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: compact ? 10 : 19 }}>
+        {stats.map(([Icon, label, value, suffix], i) => <View key={label} style={{
+          width: '50%', alignItems: 'center', gap: 4, paddingVertical: compact ? 8 : 14, paddingHorizontal: 4,
+          borderColor: '#FFFFFF47', borderRightWidth: i % 2 ? 0 : StyleSheet.hairlineWidth,
+          borderBottomWidth: i < 2 ? StyleSheet.hairlineWidth : 0,
+        }}>
           <View style={[ui.row, { gap: 6 }]}>
-            <ThermometerIcon color="white" size={17} />
-            <Text style={styles.white}>{t.temp == null ? '—' : t.temp.toFixed(0)}°</Text>
-            <WifiIcon size={18} color={streaming ? '#72FAC0' : '#FFDA98'} />
-            <BatteryIcon color="white" size={22} />
-            <Text style={[styles.white, ui.digits]}>{t.vbus ? t.soc + '%' : '—'}</Text>
+            <Icon color="#F1F6FF" size={15} /><Text style={{ fontSize: 13, fontWeight: '500', color: '#F1F6FF' }}>{label}</Text>
           </View>
-        </View>
-        <View style={{ alignItems: 'center', paddingTop: compact ? 0 : 14 }}>
-          <Pressable accessibilityRole="button" accessibilityLabel={paused ? '继续骑行' : '暂停骑行'} onPress={togglePause}
-            style={{ alignItems: 'center', paddingHorizontal: 10 }}>
-            <Text adjustsFontSizeToFit numberOfLines={1} maxFontSizeMultiplier={1.1}
-              style={[styles.white, ui.digits, { fontSize: compact ? 104 : 112, lineHeight: compact ? 116 : 128,
-                letterSpacing: -5, textShadowColor: '#14203945', textShadowRadius: 12 }]}>
-              {t.hasWheel ? distanceIn(paused ? 0 : t.speed, unit).toFixed(1) : '—'}
-            </Text>
-            <Text style={{ color: 'white', fontSize: 18, letterSpacing: 2, fontWeight: '600' }}>{unit}/h</Text>
-            <Text style={{ color: '#FFFFFFEB', fontSize: 11, marginTop: 6 }}>轻触{paused ? '继续' : '暂停'}</Text>
-          </Pressable>
-          <Pressable onPress={() => router.push('/assist')} style={[ui.row, styles.glass,
-            { marginTop: compact ? 12 : 20, borderRadius: 28, gap: 10, paddingVertical: 12, paddingHorizontal: 18 }]}>
-            <View style={{ backgroundColor: mode.color, width: 10, height: 10, borderRadius: 5 }} />
-            <Text style={{ color: 'white', fontWeight: '800', letterSpacing: 1.2 }}>{mode.id}  {mode.level}</Text>
-            <ChevronRightIcon color="white" size={17} />
-          </Pressable>
-        </View>
-        <View style={{ flex: 1, minHeight: 14 }} />
-        <View style={[styles.glass, { borderRadius: 17, paddingHorizontal: 10, paddingVertical: 12 }]}>
-          <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.white, { textAlign: 'center', fontSize: 13, fontVariant: ['tabular-nums'] }]}>
-            Vbus  {t.vbus ? t.vbus.toFixed(1) : '—'} V   ·   Iq  {t.iq.toFixed(1)} A   ·   Power  {Math.round(t.power)} W
+          <Text numberOfLines={1} adjustsFontSizeToFit style={[ui.digits, { color: 'white', fontSize: compact ? 28 : 30, letterSpacing: -0.6 }]}>
+            {value}{!!suffix && <Text style={{ fontSize: 13, fontWeight: '500', letterSpacing: 0 }}> {suffix}</Text>}
           </Text>
-        </View>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 4 }}>
-          {stats.map(([label, value, suffix], i) => (
-            <View key={label} style={{ width: '50%', alignItems: 'center', gap: 4, paddingVertical: compact ? 7 : 13,
-              borderColor: '#ffffff30', borderRightWidth: i % 2 ? 0 : 1, borderBottomWidth: i < 2 ? 1 : 0 }}>
-              <Text style={{ fontSize: 13, color: '#D7E0EB' }}>{label}</Text>
-              <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.white, ui.digits, { fontSize: 26 }]}>
-                {value}<Text style={{ fontSize: 13, fontWeight: '500' }}> {suffix}</Text>
-              </Text>
-            </View>
-          ))}
-        </View>
-        <View style={[ui.row, { gap: 12 }]}>
-          <Pressable style={[ui.row, { flex: 1, backgroundColor: '#fff', height: 55, borderRadius: 18, gap: 10, justifyContent: 'center' }]}
-            onPress={() => { setFinished(true); endRide(); router.replace('/details'); }}>
-            <SquareIcon color="#D63A3A" size={20} />
-            <Text style={[ui.heading, { color: '#1C2430' }]}>结束骑行</Text>
-          </Pressable>
-          <Pressable accessibilityRole="switch" accessibilityLabel="气流动画" disabled={reduceMotion}
-            accessibilityState={{ checked: wind, disabled: reduceMotion }} onPress={() => updatePrefs({ airflowEnabled: !airflowEnabled })}
-            style={[ui.round, styles.glass, { width: 55, height: 55, borderRadius: 18, backgroundColor: wind ? '#3071B9' : '#ffffff20' }]}>
-            <WindIcon color={wind ? 'white' : '#91A0B5'} />
-          </Pressable>
-        </View>
-      </ScrollView>
-    </View>
-  );
+        </View>)}
+      </View>
+      <View style={[ui.row, { gap: 12 }]}>
+        <SpringPressable haptic style={[ui.row, action, { flex: 1, gap: 9 }]} onPress={finish}>
+          <SquareIcon color={night ? '#FF867B' : '#C6373B'} size={19} />
+          <Text style={[ui.heading, { color: ink }]}>结束骑行</Text>
+        </SpringPressable>
+        <HeadlightButton style={action} color={ink} />
+        <SpringPressable haptic accessibilityRole="switch" accessibilityLabel="风阻流线" accessibilityState={{ checked: wind }}
+          onPress={() => reduceMotion ? toast('减弱动效已开启') : updatePrefs({ airflowEnabled: !airflowEnabled })}
+          style={[action, wind && { backgroundColor: night ? '#D7EDFF' : '#D7ECFF' }]}>
+          <WindIcon color={wind ? '#1654AA' : ink} />
+        </SpringPressable>
+      </View>
+    </ScrollView>
+  </View>;
 }
 
 const styles = StyleSheet.create({
-  scene: { width: '100%', height: '100%' },
-  white: { color: '#fff' },
-  glass: { backgroundColor: 'rgba(9,19,34,0.72)', borderWidth: 1, borderColor: '#ffffff36' },
+  scene: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
+  dot: { width: 7, height: 7, borderRadius: 4 },
+  glass: { borderWidth: 1, borderColor: '#FFFFFF42' },
+  gear: { minWidth: 44, minHeight: 44, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center', borderRadius: 16 },
+  action: { width: 56, minHeight: 56, borderRadius: 18, borderWidth: 1, borderColor: '#FFFFFF47',
+    justifyContent: 'center', alignItems: 'center' },
 });

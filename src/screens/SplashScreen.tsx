@@ -1,78 +1,63 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withDelay, withSpring, withTiming } from 'react-native-reanimated';
+import { useCallback, useEffect, useRef } from 'react';
+import { Pressable, Text, View } from 'react-native';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { APP_ICON, SPLASH_LAYERS } from '../assets/motinova';
-import { MotinovaWordmark } from '../components/Icons';
+import { SPLASH_LAYERS } from '../assets/motinova';
+import { MotinovaBadgeM, MotinovaWordmark } from '../components/Icons';
 import { useBikeSettings } from '../store/EbikeContext';
 
-const layers = Object.values(SPLASH_LAYERS);
-const heights = [100, 75, 53, 44, 34, 32, 22];
-const bottoms = [0, 25, 14, 12, 10, 0, 0];
-function Mountain({ index, still }: { index: number; still: boolean }) {
-  const progress = useSharedValue(still ? 1 : 0);
-  useEffect(() => {
-    progress.value = still ? 1 : withDelay(index * (340 / 6), withTiming(1, { duration: 1250 }));
-  }, [progress, index, still]);
-  const motion = useAnimatedStyle(() => ({
-    opacity: index ? progress.value : 1,
-    transform: [{ translateY: (1 - progress.value) * index * 14 }, { scale: 1.01 + (1 - progress.value) * 0.12 }],
-  }));
-  return <Animated.Image resizeMode="cover" source={layers[index]} style={[{
-    position: 'absolute', width: '100%', height: `${heights[index]}%`, bottom: `${bottoms[index]}%`,
-  }, motion]} />;
-}
+const layers = [
+  [SPLASH_LAYERS.dawn, 72, 28, 0],
+  [SPLASH_LAYERS.summits, 34, 23, 24],
+  [SPLASH_LAYERS.foothills, 32, 13, 48],
+  [SPLASH_LAYERS.pines, 27, 6, 72],
+  [SPLASH_LAYERS.trail, 21, 0, 96],
+] as const;
 
-function Sunrise({ still }: { still: boolean }) {
-  const zoom = useSharedValue(still ? 1 : 0);
-  const load = useSharedValue(still ? 1 : 0);
-  useEffect(() => {
-    zoom.value = still ? 1 : withDelay(340, withSpring(1, { damping: 15, stiffness: 115 }));
-    load.value = still ? 1 : withTiming(1, { duration: 2600 });
-  }, [zoom, load, still]);
-  const badge = useAnimatedStyle(() => ({ opacity: zoom.value, transform: [{ scale: 0.52 + zoom.value * 0.48 }] }));
-  const bar = useAnimatedStyle(() => ({ transform: [{ scaleX: load.value }] }));
-  return (
-    <View style={StyleSheet.absoluteFill}>
-      {layers.map((_, i) => <Mountain key={i} index={i} still={still} />)}
-      <LinearGradient colors={['#06142B80', 'transparent', '#06142BE6']} locations={[0, 0.55, 1]} style={StyleSheet.absoluteFill} />
-      <View style={{ alignItems: 'center', marginTop: 'auto', marginBottom: 'auto', bottom: '16%', gap: 20 }}>
-        <Animated.Image source={APP_ICON} style={[{ width: 94, height: 94, borderRadius: 23 }, badge]} />
-        <MotinovaWordmark size={206} color="white" />
-        <Text style={{ color: 'white', fontWeight: '500', fontSize: 15, letterSpacing: 4 }}>让每一次前行更自在</Text>
-      </View>
-      <View style={{ position: 'absolute', bottom: '13%', alignSelf: 'center', width: 164, height: 4, backgroundColor: '#ffffff40', borderRadius: 2 }}>
-        <Animated.View style={[{ flex: 1, backgroundColor: '#fff', borderRadius: 2, transformOrigin: 'left' }, bar]} />
-      </View>
-    </View>
-  );
+function Mountain({ index, progress }: { index: number; progress: SharedValue<number> }) {
+  const [source, height, bottom, rise] = layers[index];
+  const motion = useAnimatedStyle(() => ({
+    transform: [{ translateY: (1 - progress.value) * rise }, { scale: 1.008 + (1 - progress.value) * 0.04 }],
+  }));
+  return <Animated.Image resizeMode="cover" source={source} style={[{
+    position: 'absolute', width: '100%', height: `${height}%`, bottom: `${bottom}%`,
+  }, motion]} />;
 }
 
 export default function SplashScreen() {
   const { ready, reduceMotion } = useBikeSettings();
-  const [replay, setReplay] = useState(0);
-  const { bottom } = useSafeAreaInsets();
+  const { top } = useSafeAreaInsets();
+  const entered = useRef(false);
+  const enter = useCallback(() => {
+    if (entered.current) return;
+    entered.current = true;
+    if (router.canGoBack()) router.back();
+    else router.replace('/home');
+  }, []);
+  const progress = useSharedValue(0);
+  useEffect(() => {
+    progress.set(reduceMotion ? 1 : withTiming(1, { duration: 1600, easing: Easing.out(Easing.cubic) }));
+  }, [progress, reduceMotion]);
   useEffect(() => {
     if (!ready) return;
-    const timer = setTimeout(enter, reduceMotion ? 900 : 2950);
+    const timer = setTimeout(enter, reduceMotion ? 480 : 1900);
     return () => clearTimeout(timer);
-  }, [replay, ready, reduceMotion]);
-  return (
-    <View style={{ flex: 1, backgroundColor: '#112746' }}>
-      <StatusBar style="light" />
-      <Pressable accessibilityLabel="跳过启动动画" style={{ flex: 1 }} disabled={!ready} onPress={enter}>
-        <Sunrise key={replay} still={reduceMotion} />
-        <Text style={{ color: '#ffffffc0', position: 'absolute', alignSelf: 'center', bottom: '8%', letterSpacing: 2, fontSize: 12 }}>V3.4 · 120Hz</Text>
-      </Pressable>
-      <Pressable hitSlop={12} onPress={() => setReplay(n => n + 1)}
-        style={{ position: 'absolute', bottom: bottom + 10, right: 20, padding: 9 }}>
-        <Text style={{ color: '#fff', fontSize: 13 }}>↻  重播</Text>
-      </Pressable>
-    </View>
-  );
+  }, [enter, ready, reduceMotion]);
+  const motion = useAnimatedStyle(() => ({
+    opacity: progress.value, transform: [{ translateY: 18 * (1 - progress.value) }],
+  }));
+  return <Pressable accessibilityLabel="进入应用" accessibilityRole="button" onPress={enter}
+    style={{ flex: 1, backgroundColor: '#1C2036', overflow: 'hidden' }}>
+    <StatusBar style="light" />
+    {layers.map((_, index) => <Mountain key={index} index={index} progress={progress} />)}
+    <Animated.View style={[{ height: '43%', paddingTop: top, alignItems: 'center', justifyContent: 'center', gap: 18 }, motion]}>
+      <View style={{ padding: 16, borderRadius: 20, backgroundColor: '#FFFFFFF5', boxShadow: '0 10px 24px #12193226' }}>
+        <MotinovaBadgeM color="#1D4ED8" size={32} />
+      </View>
+      <MotinovaWordmark size={208} color="white" />
+      <Text style={{ color: '#FFFFFF', fontWeight: '600', fontSize: 15, letterSpacing: 3 }}>让每一次前行更自在</Text>
+    </Animated.View>
+  </Pressable>;
 }
-
-function enter() { router.replace('/home'); }

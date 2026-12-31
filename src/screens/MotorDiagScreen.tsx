@@ -1,76 +1,57 @@
-import { router } from 'expo-router';
-import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
-import { Action, Label, Metrics, scroll, Section, useCommand, wrap } from '../components/Care';
+import { Label, Metrics, scroll, Section } from '../components/Care';
 import { Card, Header, Page, ui } from '../components/UI';
 import { currentFaults } from '../protocol/engineering';
-import { estimateBatterySoc } from '../protocol/ebikeProtocol';
 import { useEbike } from '../store/EbikeContext';
 import { distanceIn } from '../store/ride';
 
-function fmt(value:number | undefined | null, unit:string, decimals=1) {
+function fmt(value: number | undefined | null, unit: string, decimals = 1) {
   return value == null || !Number.isFinite(value) ? '—' : value.toFixed(decimals) + ' ' + unit;
 }
 
 export default function MotorDiagScreen() {
   const bike = useEbike();
-  const {theme,telemetry:t,samples,connected,diag,api,prefs,faultLog,cal} = bike;
-  const {confirm,busy} = useCommand();
-  const [notice,setNotice] = useState('');
-  const demo = !api;
-  const v = demo ? t.vbus : samples?.vbus ?? cal?.snap?.vbus_v;
-  const soc = v ? estimateBatterySoc(v) : null;
-  const ibus = demo ? t.power / t.vbus : samples?.ibus_est;
+  const { theme, telemetry: t, samples, connected, diag, api, prefs, faultLog, ctrl } = bike;
+  const soc = connected && t.vbus ? t.soc : null;
   const issues = currentFaults(bike);
-  const msg = diag?.rs_probing ? '正在测量冷态电阻…' : demo ? '模拟电机参数与运行历史' :
-    !connected ? '请连接车辆' : samples ? t.hz.toFixed(0)+' Hz · 实时数据' : '等待实时采样…';
+  const synced = !api || !!samples || ctrl?.gear != null;
+  const power = !api || (t.vbus && (samples?.ibus_est ?? ctrl?.ibus_a) != null) ? t.power : null;
   return <Page>
-    <Header title="电机诊断" />
+    <Header title="电机状态" />
     <ScrollView contentContainerStyle={scroll} showsVerticalScrollIndicator={false}>
-      <Card style={{...ui.row,gap:17,paddingVertical:21,marginTop:6}}>
-        <View style={{width:104,height:104,alignItems:'center',justifyContent:'center'}}>
-          <Svg width={104} height={104} style={{position:'absolute'}}>
-            <Circle cx={52} cy={52} r={44} fill="none" stroke={theme.line} strokeWidth={9} />
-            <Circle cx={52} cy={52} r={44} fill="none" stroke={theme.brand} strokeWidth={9} strokeLinecap="round"
-              strokeDasharray={[88*Math.PI,88*Math.PI]} strokeDashoffset={88*Math.PI*(1-(soc ?? 0)/100)} rotation={-90} origin="52,52" />
+      <Card style={{ ...ui.row, gap: 19, paddingVertical: 22, marginTop: 6 }}>
+        <View style={{ width: 110, height: 110, alignItems: 'center', justifyContent: 'center' }}>
+          <Svg width={110} height={110} style={{ position: 'absolute' }}>
+            <Circle cx={55} cy={55} r={48} fill="none" stroke={theme.line} strokeWidth={8} />
+            {!!soc && <Circle cx={55} cy={55} r={48} fill="none" stroke={theme.brand} strokeWidth={8} strokeLinecap="round"
+              strokeDasharray={[96 * Math.PI, 96 * Math.PI]} strokeDashoffset={96 * Math.PI * (1 - soc / 100)}
+              rotation={-90} origin="55,55" />}
           </Svg>
-          <Label style={{...ui.digits,fontSize:21}}>{soc == null ? '—' : soc+'%'}</Label>
-          <Label subtle style={{fontSize:10}}>估测电量</Label>
+          <Label style={{ ...ui.digits, fontSize: 24 }}>{soc == null ? '—' : soc + '%'}</Label>
+          <Label subtle style={{ fontSize: 11 }}>估测电量</Label>
         </View>
-        <View style={{flex:1,gap:6}}>
-          <Label style={ui.heading}>{demo?'离线演示':!connected?'车辆未连接':issues.length?'诊断异常':samples?'电机状态正常':'等待读取'}</Label>
-          <Label subtle>{msg}</Label>
+        <View style={{ flex: 1, gap: 7 }}>
+          <Label style={ui.heading}>
+            {!connected ? '车辆未连接' : issues.length ? '检测到异常' : synced ? '电机状态良好' : '等待车辆响应'}
+          </Label>
+          <Label subtle>{!connected ? '连接车辆后查看状态' : !api ? '体验模式' : synced ? '实时状态已同步' : '正在同步'}</Label>
         </View>
       </Card>
-      <Section title="实时参数" />
+      <Section title="实时状态" />
       <Metrics rows={[
-        ['控制器温度',fmt(demo?t.temp:samples?.temp_c,'°C')],
-        ['绕组铜温',fmt(diag?.temp_cu_c,'°C')],
-        ['母线电压 Vbus',fmt(v,'V',2)],
-        ['Q轴相电流 Iq',fmt(demo?t.iq:samples?.iq,'A',2)],
-        ['估测母线电流 Ibus',fmt(ibus,'A',2)],
-        ['输出功率',fmt(v != null && ibus != null ? v*ibus : undefined,'W',0)],
-        ['电机转速',fmt(demo?t.speed*94:samples?.rpm,'RPM',0)],
-        ['踏频',fmt(demo?t.cadence:samples?.cadence,'rpm',0)],
-        ['估测坡度',fmt(diag?.grade_valid===false ? undefined : diag?.grade_pct,'%')],
-        ['负载扭矩',fmt(diag?.load_nm,'Nm',2)],
-        ['定子电阻',fmt(diag?.rs_mOhm ?? diag?.rs_mohm,'mΩ',0)],
+        ['控制器温度', fmt(t.temp, '°C')],
+        ['电机绕组温度', fmt(connected ? diag?.temp_cu_c : null, '°C')],
+        ['实时输出功率', fmt(connected ? power : null, 'W', 0)],
+        ['骑行踏频', fmt(!api ? t.cadence : samples?.cadence, 'rpm', 0)],
+        ['估测坡度', fmt(!connected || diag?.grade_valid === false ? null : diag?.grade_pct, '%')],
+        ['负载扭矩', fmt(connected ? diag?.load_nm : null, 'Nm', 2)],
       ]} />
-      <View style={[wrap,{marginTop:12}]}>
-        <Action grow label="测冷态电阻 (rprobe)" disabled={busy || !connected || diag?.rs_probing} onPress={()=>
-          confirm('测量冷态电阻',async ()=>{
-            if (api) await api.diagRprobe();
-            setNotice(api?'测量请求已发送，等待车端回报':'模拟测量 · 127 mΩ');
-          })} />
-        <Action grow tone="main" label="打开 8kHz 实时示波器" onPress={()=>router.push('/lab?tab=scope')} />
-      </View>
-      {!!notice && <Label subtle>{notice}</Label>}
-      <Label subtle style={{marginTop:10}}>未采样的信号显示为 —，可在波形页分配通道。</Label>
       <Section title="运行历史" />
       <Metrics rows={[
-        ['累计里程',fmt(distanceIn(prefs.totalOdoKm,prefs.unit),prefs.unit)],
-        ['历史骑行次数',prefs.rideHistory.length+' 次'],['历史故障（本次连接）',(faultLog?.length ?? 0)+' 条'],
+        ['累计里程', fmt(distanceIn(prefs.totalOdoKm, prefs.unit), prefs.unit)],
+        ['历史骑行次数', prefs.rideHistory.length + ' 次'],
+        ['本次连接异常', (faultLog?.length ?? 0) + ' 条'],
       ]} />
     </ScrollView>
   </Page>;

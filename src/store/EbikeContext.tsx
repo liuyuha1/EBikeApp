@@ -1,13 +1,14 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type PropsWithChildren, type RefObject } from 'react';
-import { useColorScheme } from 'react-native';
+import { AppState, useColorScheme } from 'react-native';
 import { useReducedMotion, useSharedValue, withTiming, Easing, type SharedValue } from 'react-native-reanimated';
 import {
   decodeEbwsPacket, EbikeApiClient, SIGNAL_CATALOG, TelemetryRingBuffer, validChannels,
+  CONSUMER_RIDE_CHANNELS, gearLevelForMode, modeForGearLevel, resolveLiveSpeed,
   VCH_PRESETS, type SignalKey, type Tasks,
 } from '../protocol/ebikeProtocol';
-import { darkTheme, lightTheme, type AssistMode, type Theme } from '../theme/tokens';
-import { currentFaults } from '../protocol/engineering';
+import { darkTheme, lightTheme, modeFor, type AssistMode, type Theme } from '../theme/tokens';
+import { currentFaults, riderFault } from '../protocol/engineering';
 import { DemoConsole } from './demoConsole';
 import { advanceRide, idle, newRide, reading, Simulator, type Reading, type RideSession } from './ride';
 
@@ -20,6 +21,10 @@ export interface Preferences {
   airflowEnabled: boolean;
   sceneryEnabled: boolean;
   reducedMotion: boolean;
+  keepAwake: boolean;
+  wheelCircMm: number;
+  motorGearRatio: number;
+  headlightOn: boolean;
   vehicleName: string;
   assistMode: AssistMode;
   totalOdoKm: number;
@@ -29,10 +34,13 @@ export interface Preferences {
 const defaults: Preferences = {
   connectionMode: 'demo', lanUrl: 'http://192.168.0.135:18082', cloudUrl: 'http://156.233.233.7',
   themeMode: 'system', unit: 'km', airflowEnabled: true, sceneryEnabled: true, reducedMotion: false,
-  vehicleName: 'EBike V3.4', assistMode: 'SPORT', totalOdoKm: 1235, rideHistory: [],
+  keepAwake: true, wheelCircMm: 2198, motorGearRatio: 5, headlightOn: false,
+  vehicleName: '我的自行车', assistMode: 'SPORT', totalOdoKm: 0, rideHistory: [],
 };
 const storageKey = '@motinova/preferences/v1';
-const taskNames = ['status', 'fw', 'vch', 'limits', 'cal', 'probe', 'paramid', 'ota', 'diag', 'webtest'];
+const taskNames = ['status', 'ctrl', 'fw', 'vch', 'limits', 'cal', 'probe', 'paramid', 'ota', 'diag', 'webtest'];
+
+type Feedback = { ok: boolean; message: string; ownedByDisplay?: boolean };
 
 interface Controls {
   prefs: Preferences;
@@ -45,6 +53,10 @@ interface Controls {
   liveSpeedShared: SharedValue<number>;
   api: EbikeApiClient | null;
   controller: EbikeApiClient | DemoConsole;
+  applyAssistMode: (mode: AssistMode) => Promise<Feedback>;
+  toggleHeadlight: () => Promise<Feedback>;
+  markScopeChannelOverride: (active: boolean) => void;
+  refreshController: () => Promise<void>;
   refreshDiagnostics: () => Promise<void>;
   startRide: () => void;
   togglePause: () => void;
@@ -87,7 +99,7 @@ export function EbikeProvider({ children }: PropsWithChildren) {
   const system = useColorScheme();
   const dark = (prefs.themeMode === 'system' ? system : prefs.themeMode) === 'dark';
   const reduceMotion = useReducedMotion() || prefs.reducedMotion;
-  const { connectionMode, lanUrl, cloudUrl, assistMode } = prefs;
+  const { connectionMode, lanUrl, cloudUrl, assistMode, headlightOn, wheelCircMm, motorGearRatio } = prefs;
   const api = useMemo(() => connectionMode === 'demo' ? null :
     new EbikeApiClient(connectionMode === 'lan' ? lanUrl : cloudUrl), [connectionMode, lanUrl, cloudUrl]);
 
@@ -119,10 +131,120 @@ export function EbikeProvider({ children }: PropsWithChildren) {
   const previousFaults = useRef<string[]>([]);
   const connection = useRef(0);
   const socketOpen = useRef(false);
+  const scopeCustomChannels = useRef(false);
+  const pendingGear = useRef<AssistMode | null>(null);
+  const manualGearAt = useRef(0);
+  const gearBusy = useRef(false);
+  const lightBusy = useRef(false);
+  const diagnosticBusy = useRef(false);
+  const syncBusy = useRef(false);
+  const statRead = useRef(false);
+  const nextChannelAttempt = useRef(0);
+  const lastCtrl = useRef(0);
+  const blockers = useRef<Tasks['probe']['blockers']>([]);
+  const markScopeChannelOverride = useCallback((active: boolean) => {
+    scopeCustomChannels.current = active;
+  }, []);
+
+  const acceptController = useCallback((ctrl: Tasks['ctrl']) => {
+    if (!ctrl || (tasks.current.ctrl?.updated_at ?? 0) > ctrl.updated_at) return;
+    if (tasks.current.ctrl?.updated_at !== ctrl.updated_at) lastCtrl.current = Date.now();
+    tasks.current = { ...tasks.current, ctrl };
+  }, []);
+
+  const refreshController = useCallback(async () => {
+    const epoch = connection.current;
+    const { ctrl } = await (api ?? demo).ctrlStat();
+    if (epoch === connection.current) acceptController(ctrl);
+  }, [api, demo, acceptController]);
+
+  const online = useCallback(() => socketOpen.current &&
+    (!!tasks.current.status?.esp_connected || Date.now() - lastPacket.current < 1500), []);
+
+  const applyAssistMode = useCallback(async (mode: AssistMode): Promise<Feedback> => {
+    if (gearBusy.current) return { ok: false, message: '正在切换档位' };
+    const epoch = connection.current;
+    const count = api && tasks.current.limits?.snap?.gears === 3 ? 3 : 5;
+    const level = gearLevelForMode(mode, count);
+    const target = modeForGearLevel(level, count) ?? mode;
+    manualGearAt.current = Date.now();
+    updatePrefs({ assistMode: target });
+    if (api && !online()) {
+      pendingGear.current = target;
+      return { ok: true, message: '已暂存档位，连接车辆后生效' };
+    }
+    gearBusy.current = true;
+    pendingGear.current = null;
+    const previous = modeForGearLevel(tasks.current.ctrl?.gear, count) ?? assistMode;
+    try {
+      const { ctrl } = await (api ?? demo).ctrlGear(level);
+      if (epoch !== connection.current) throw new Error();
+      acceptController(ctrl);
+      const actual = modeForGearLevel(ctrl.gear, count);
+      if (ctrl.owned_by_display) {
+        updatePrefs({ assistMode: actual ?? previous });
+        return { ok: false, ownedByDisplay: true, message: '实体仪表在线，档位由仪表控制' };
+      }
+      const confirmed = actual ?? target;
+      if (confirmed !== target) updatePrefs({ assistMode: confirmed });
+      return { ok: true, message: (api ? '实车已切至 ' : '已切至 ') + confirmed + ' (' + modeFor(confirmed).level + ')' };
+    } catch {
+      if (epoch === connection.current) updatePrefs({ assistMode: previous });
+      return { ok: false, message: '档位切换失败，请检查车辆连接' };
+    } finally {
+      if (epoch === connection.current) gearBusy.current = false;
+    }
+  }, [api, demo, online, updatePrefs, acceptController, assistMode]);
+
+  const toggleHeadlight = useCallback(async (): Promise<Feedback> => {
+    if (api && !online()) return { ok: false, message: '请先连接车辆' };
+    if (lightBusy.current) return { ok: false, message: '正在切换大灯' };
+    const epoch = connection.current;
+    const next = !(tasks.current.ctrl?.light ?? headlightOn);
+    lightBusy.current = true;
+    try {
+      const { ctrl } = await (api ?? demo).ctrlLight(next);
+      if (epoch !== connection.current) throw new Error();
+      acceptController(ctrl);
+      const on = ctrl.light ?? next;
+      updatePrefs({ headlightOn: on });
+      return { ok: on === next, message: on ? '大灯已开启' : '大灯已关闭' };
+    } catch {
+      return { ok: false, message: '大灯切换失败，请检查车辆连接' };
+    } finally {
+      if (epoch === connection.current) lightBusy.current = false;
+    }
+  }, [api, demo, online, updatePrefs, acceptController, headlightOn]);
+
+  // The bridge serializes stat and channel changes on the same port.
+  const syncController = useCallback(async (now: number) => {
+    if (!api || !online() || syncBusy.current || diagnosticBusy.current || gearBusy.current ||
+        lightBusy.current || blockers.current.length) return;
+    const epoch = connection.current;
+    const { status, vch } = tasks.current;
+    syncBusy.current = true;
+    try {
+      if (!statRead.current && status?.esp_connected) {
+        statRead.current = true;
+        await refreshController();
+      } else if (pendingGear.current && statRead.current) {
+        await applyAssistMode(pendingGear.current);
+      } else if (vch?.supported && !scopeCustomChannels.current && now >= nextChannelAttempt.current &&
+          (!vch.channels.includes(16) || (session.current && CONSUMER_RIDE_CHANNELS.some(id => !vch.channels.includes(id))))) {
+        nextChannelAttempt.current = now + 15000;
+        await api.vchSet(CONSUMER_RIDE_CHANNELS);
+      }
+    } catch {
+      // Older bridges can still stream samples without supporting stat.
+    } finally {
+      if (epoch === connection.current) syncBusy.current = false;
+    }
+  }, [api, online, refreshController, applyAssistMode]);
+
   const refreshDiagnostics = useCallback(async () => {
     const epoch = connection.current;
     const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-    if (!api) { await delay(1200); return; }
+    if (!api) { await delay(900); await refreshController(); return; }
     const check = () => {
       if (epoch !== connection.current || !socketOpen.current) throw new Error('连接已改变，请重新读取');
     };
@@ -137,38 +259,62 @@ export function EbikeProvider({ children }: PropsWithChildren) {
       }
       throw new Error('控制器仍在忙，请稍后重试');
     };
-    check();
-    await api.fwDetect();
-    await waitForPort();
-    const fw = await api.fwStatus();
-    check();
-    await api.calRead();
-    await waitForPort();
-    const cal = await api.calStatus();
-    check();
-    await api.limitsRead();
-    await waitForPort();
-    const [limits, {diag}] = await Promise.all([api.limitsStatus(), api.diagStatus()]);
-    check();
-    tasks.current = { ...tasks.current, fw, cal, limits, diag };
-    if (!cal.snap || !limits.snap || cal.stage === 'error' || limits.stage === 'error')
-      throw new Error('快照不完整，请检查车端状态');
-  }, [api]);
+    diagnosticBusy.current = true;
+    try {
+      await waitForPort();
+      await api.fwDetect();
+      await waitForPort();
+      const fw = await api.fwStatus();
+      check();
+      await api.calRead();
+      await waitForPort();
+      const cal = await api.calStatus();
+      check();
+      await api.limitsRead();
+      await waitForPort();
+      const [limits, {diag}] = await Promise.all([api.limitsStatus(), api.diagStatus()]);
+      check();
+      tasks.current = { ...tasks.current, fw, cal, limits, diag };
+      await refreshController();
+      check();
+      if (!cal.snap || !limits.snap || cal.stage === 'error' || limits.stage === 'error')
+        throw new Error('车辆信息不完整');
+    } finally {
+      if (epoch === connection.current) diagnosticBusy.current = false;
+    }
+  }, [api, refreshController]);
+
+  useEffect(() => {
+    if (!ready || api) return;
+    const level = gearLevelForMode(assistMode, 5);
+    if (demo.data.ctrl.gear !== level) void demo.ctrlGear(level);
+    if (demo.data.ctrl.light !== headlightOn) void demo.ctrlLight(headlightOn);
+  }, [ready, api, demo, assistMode, headlightOn]);
 
   useEffect(() => {
     let closed = false;
+    let lastFrame = 0;
     let ws: WebSocket | undefined;
     let timer: ReturnType<typeof setTimeout>;
-    function reset() {
+    function resetController() {
       connection.current++;
-      socketOpen.current = false;
+      statRead.current = syncBusy.current = diagnosticBusy.current = false;
+      lightBusy.current = gearBusy.current = false;
+      lastCtrl.current = nextChannelAttempt.current = manualGearAt.current = 0;
+      blockers.current = [];
       lastPacket.current = 0;
-      channels.current = VCH_PRESETS.foc;
       signals.current = {};
-      tasks.current = {};
       ring.clear();
     }
+    function reset() {
+      resetController();
+      socketOpen.current = false;
+      channels.current = VCH_PRESETS.foc;
+      tasks.current = {};
+    }
     reset();
+    scopeCustomChannels.current = false;
+    pendingGear.current = null;
     faultLog.current = [];
     previousFaults.current = [];
     if (!ready || !api) return;
@@ -183,9 +329,14 @@ export function EbikeProvider({ children }: PropsWithChildren) {
       }
       const socket = ws;
       socket.binaryType = 'arraybuffer';
-      socket.onopen = () => { if (!closed) socketOpen.current = true; };
+      socket.onopen = () => {
+        if (closed || socket !== ws) return;
+        socketOpen.current = true;
+        lastFrame = Date.now();
+      };
       socket.onmessage = ({ data }) => {
-        if (closed) return;
+        if (closed || socket !== ws) return;
+        lastFrame = Date.now();
         if (typeof data === 'string') {
           try {
             const frame = JSON.parse(data);
@@ -200,16 +351,23 @@ export function EbikeProvider({ children }: PropsWithChildren) {
               }
               channels.current = ids;
             }
-            if (frame.type === 'status' && !frame.data.esp_connected) lastPacket.current = 0;
-            tasks.current = { ...tasks.current, [frame.type]: frame.data };
+            if (frame.type === 'status' && !frame.data.esp_connected &&
+                (tasks.current.status?.esp_connected || lastPacket.current)) {
+              resetController();
+              tasks.current = {};
+            }
+            if (frame.type === 'ctrl') acceptController(frame.data);
+            else tasks.current = { ...tasks.current, [frame.type]: frame.data };
+            if (Array.isArray(frame.blockers)) blockers.current = frame.blockers;
+            else if (Array.isArray(frame.data.blockers)) blockers.current = frame.data.blockers;
             if (frame.type !== 'probe' && Array.isArray(frame.blockers) && tasks.current.probe) {
               tasks.current.probe = { ...tasks.current.probe, blockers: frame.blockers };
             }
-            if (['probe','fw','cal'].includes(frame.type)) {
+            if (['probe','fw','cal','ctrl'].includes(frame.type)) {
               const faults = currentFaults(tasks.current);
               for (const issue of faults) {
                 if (!previousFaults.current.includes(issue))
-                  faultLog.current = [new Date().toLocaleTimeString() + '  ' + issue, ...faultLog.current].slice(0,50);
+                  faultLog.current = [new Date().toLocaleTimeString() + '  ' + riderFault(issue), ...faultLog.current].slice(0,50);
               }
               previousFaults.current = faults;
             }
@@ -231,19 +389,30 @@ export function EbikeProvider({ children }: PropsWithChildren) {
       };
       socket.onerror = () => socket.close();
       socket.onclose = () => {
-        if (closed) return;
+        if (closed || socket !== ws) return;
+        ws = undefined;
         reset();
         timer = setTimeout(connect, 1500);
       };
     }
     connect();
+    const subscription = AppState.addEventListener('change', state => {
+      if (state !== 'active' || (ws?.readyState === WebSocket.OPEN && Date.now() - lastFrame <= 4000)) return;
+      clearTimeout(timer);
+      const stale = ws;
+      ws = undefined;
+      stale?.close();
+      reset();
+      connect();
+    });
     return () => {
+      subscription.remove();
       socketOpen.current = false;
       closed = true;
       clearTimeout(timer);
       ws?.close();
     };
-  }, [api, ready, ring]);
+  }, [api, ready, ring, acceptController]);
 
   // Publish only at UI cadence. No React updates occur inside the socket handlers.
   useEffect(() => {
@@ -259,26 +428,36 @@ export function EbikeProvider({ children }: PropsWithChildren) {
       if (!api) {
         demo.tick(now);
         tasks.current = demo.data;
+      } else if (online()) {
+        void syncController(now);
+        const ctrl = tasks.current.ctrl;
+        const mode = modeForGearLevel(ctrl?.gear, tasks.current.limits?.snap?.gears ?? 5);
+        if (mode && mode !== assistMode && !pendingGear.current && !gearBusy.current &&
+            now - manualGearAt.current > 1500) updatePrefs({ assistMode: mode });
+        if (ctrl?.light != null && ctrl.light !== headlightOn && !lightBusy.current)
+          updatePrefs({ headlightOn: ctrl.light });
       }
       const streaming = !!api && now - lastPacket.current < 1500;
-      const active = !!ride || streaming;
+      const connected = !api || online();
+      // An old stat must never keep adding distance after telemetry stops.
+      const freshStat = connected && now - lastCtrl.current < 4000;
+      const active = !!ride || streaming || freshStat;
       // No repeated home-screen renders while the simulator or socket is idle.
       if (!active && !lastActive && lastTasks === tasks.current) return;
       lastTasks = tasks.current;
       lastActive = active;
-      const preview = !api || (ride?.simulated && !streaming);
       let telemetry = idle;
-      if (streaming) {
-        const s = signals.current;
-        const vbus = s.vbus ?? 0;
+      if (api && connected) {
+        const s = streaming ? signals.current : {};
+        const ctrl = tasks.current.ctrl;
+        const resolved = resolveLiveSpeed(s, streaming || freshStat ? ctrl : undefined, wheelCircMm, motorGearRatio);
+        const vbus = s.vbus ?? ctrl?.vbus_v ?? 0;
         telemetry = reading({
-          speed: Math.max(0, s.wheel_kmh ?? 0), hasWheel: s.wheel_kmh != null,
-          vbus, iq: s.iq ?? 0, power: vbus * (s.ibus_est ?? s.iq ?? 0),
-          temp: s.temp_c ?? null, cadence: s.cadence ?? 0, hz: packetHz.current, source: 'live',
+          speed: resolved.speed, hasWheel: resolved.hasSpeed,
+          vbus, iq: s.iq ?? 0, power: vbus * (s.ibus_est ?? ctrl?.ibus_a ?? 0),
+          temp: s.temp_c ?? null, cadence: s.cadence ?? 0, hz: streaming ? packetHz.current : 0, source: 'live',
         }, assistMode);
-        // Start a clean measurement when the controller takes over from preview.
-        if (ride?.simulated) Object.assign(ride, newRide(false), { paused: ride.paused });
-      } else if (preview) {
+      } else if (!api) {
         telemetry = sim.sample(assistMode, ride?.paused ? 0 : dt, !!ride);
       }
       if (ride) advanceRide(ride, telemetry, assistMode, dt);
@@ -286,20 +465,22 @@ export function EbikeProvider({ children }: PropsWithChildren) {
       liveSpeedShared.set(reduceMotion || !speed ? speed : withTiming(speed, { duration: 100, easing: Easing.linear }));
       setLive({ ...tasks.current, telemetry, rideSession: snapshot(ride),
         faultLog: faultLog.current, samples: streaming ? signals.current : undefined,
-        connected: !api || streaming || (socketOpen.current && !!tasks.current.status?.esp_connected),
-        streaming });
+        connected, streaming });
     };
     tick();
     const timer = setInterval(tick, 100);
     return () => clearInterval(timer);
-  }, [api, assistMode, demo, liveSpeedShared, ready, reduceMotion, sim]);
+  }, [api, assistMode, demo, liveSpeedShared, ready, reduceMotion, sim, syncController, online,
+    headlightOn, updatePrefs, wheelCircMm, motorGearRatio]);
 
   const startRide = useCallback(() => {
-    if (session.current) return;
-    session.current = newRide(!api || Date.now() - lastPacket.current >= 1500);
+    if (scopeCustomChannels.current) nextChannelAttempt.current = 0;
+    scopeCustomChannels.current = false;
+    session.current ??= newRide(!api);
+    void syncController(Date.now());
     const current = snapshot(session.current);
     setLive(prev => ({ ...prev, rideSession: current }));
-  }, [api]);
+  }, [api, syncController]);
   const togglePause = useCallback(() => {
     const ride = session.current;
     if (!ride) return;
@@ -321,7 +502,9 @@ export function EbikeProvider({ children }: PropsWithChildren) {
   const controls = useMemo(() => ({
     prefs, ready, theme: dark ? darkTheme : lightTheme, dark, reduceMotion, updatePrefs,
     ringRef, liveSpeedShared, api, controller: api ?? demo, refreshDiagnostics, startRide, togglePause, endRide,
-  }), [prefs, ready, dark, reduceMotion, updatePrefs, liveSpeedShared, api, demo, refreshDiagnostics, startRide, togglePause, endRide]);
+    applyAssistMode, toggleHeadlight, markScopeChannelOverride, refreshController,
+  }), [prefs, ready, dark, reduceMotion, updatePrefs, liveSpeedShared, api, demo, refreshDiagnostics, startRide,
+    togglePause, endRide, applyAssistMode, toggleHeadlight, markScopeChannelOverride, refreshController]);
   return (
     <ControlsContext.Provider value={controls}>
       <LiveContext.Provider value={live}>{children}</LiveContext.Provider>

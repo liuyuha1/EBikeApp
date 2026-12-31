@@ -3,6 +3,7 @@ import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { EbikeProvider, useBikeSettings } from './src/store/EbikeContext';
+import { ToastProvider } from './src/components/UI';
 
 function Navigation() {
   const { dark, theme, reduceMotion } = useBikeSettings();
@@ -23,7 +24,7 @@ export default function App() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <EbikeProvider><Navigation /></EbikeProvider>
+        <EbikeProvider><ToastProvider><Navigation /></ToastProvider></EbikeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

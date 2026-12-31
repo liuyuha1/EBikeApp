@@ -16,6 +16,8 @@ type DemoTasks = Omit<Tasks,'status' | 'webtest'>;
 // Deliberately has no HTTP transport. State belongs to one demo connection.
 export class DemoConsole {
   data: DemoTasks = {
+    ctrl: { ...ready, gear: 3, drive: 0, kmh: 0, vbus_v: 40.1, ibus_a: 0, fault_hex: '0x0000',
+      moe: false, boot: 1, owned_by_display: false, light: false, esp_connected: true },
     limits: { ...ready, snap: factoryLimits, defaults: { ...factoryLimits,
       g3_default: [60,70,100], v3_default: [20,25,0], a3_default: [65,100,135],
       g5_default: [55,65,75,88,100], v5_default: [18,22,25,30,0], a5_default: [60,80,100,120,135] } },
@@ -32,6 +34,17 @@ export class DemoConsole {
   private patch<K extends keyof DemoTasks>(key: K, patch: Partial<DemoTasks[K]>) {
     this.data = { ...this.data, [key]: { ...this.data[key], updated_at: Date.now()/1000, ...patch } };
   }
+  ctrlStatus = async () => this.data.ctrl;
+  ctrlStat = async () => ({ ok: true, error: null, ctrl: this.data.ctrl });
+  ctrlGear = async (gear: number) => {
+    if (!Number.isInteger(gear) || gear < 0 || gear > 5) throw new RangeError('档位范围为 0–5');
+    this.patch('ctrl', { gear });
+    return this.ctrlStat();
+  };
+  ctrlLight = async (light: boolean) => {
+    this.patch('ctrl', { light });
+    return this.ctrlStat();
+  };
   vchSet = async (channels: number[]) => this.patch('vch', { channels });
   limitsRead = async () => this.patch('limits', { message: '已读取模拟参数' });
   limitsReset = async () => this.patch('limits', { snap: factoryLimits, message: '演示参数已恢复' });

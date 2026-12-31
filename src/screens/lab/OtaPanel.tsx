@@ -1,9 +1,9 @@
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import { useEffect, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 import { Action, form, Label, Progress, useCommand } from '../../components/Care';
-import { Card, ui } from '../../components/UI';
+import { Card, SpringPressable, ui } from '../../components/UI';
 import type { Preset } from '../../protocol/ebikeProtocol';
 import { useEbike } from '../../store/EbikeContext';
 
@@ -40,13 +40,13 @@ export default function OtaPanel() {
       {!!error && <Label subtle>{error}</Label>}
       {(list ?? ota?.presets ?? []).map(p=>{
         const selected=!!p.sha256 && staged?.sha256===p.sha256;
-        return <Pressable key={p.id} disabled={locked || !p.available} onPress={()=>void run(()=>controller.otaSelect(p.id))}
+        return <SpringPressable key={p.id} disabled={locked || !p.available} onPress={()=>void run(()=>controller.otaSelect(p.id))}
           style={{gap:6,borderRadius:14,borderWidth:1,padding:12,borderColor:selected?theme.brand:theme.line,
             backgroundColor:selected?theme.brandSoft:theme.chipBg,opacity:p.available?1:0.55}}>
-          <View style={ui.between}><Label>{p.label}</Label><Label subtle>{selected?'✓ 已选':p.available?'选择':'不可用'}</Label></View>
+          <View style={ui.between}><Label>{p.label}</Label><Label subtle>{selected?'已选':p.available?'选择':'不可用'}</Label></View>
           <Label subtle>{p.uart} · {p.size} B · {p.filename}</Label>
           <Label subtle>{p.desc}</Label>
-        </Pressable>;
+        </SpringPressable>;
       })}
       <Action label={api?'选择并上传本地 .bin':'选择本地 .bin · 模拟上传'} disabled={locked} onPress={()=>void run(upload)} />
     </Card>

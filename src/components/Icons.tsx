@@ -1,4 +1,4 @@
-import Svg, { Path } from 'react-native-svg';
+import Svg, { Path, Rect } from 'react-native-svg';
 
 export type IconProps = { size?: number; color?: string; strokeWidth?: number };
 function icon(d: string, filled = false) {
@@ -19,6 +19,21 @@ export const GearIcon = icon('M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0
 export const PlusIcon = icon('M12 4v16M4 12h16');
 export const ChevronLeftIcon = icon('m15 5-7 7 7 7');
 export const ChevronRightIcon = icon('m9 5 7 7-7 7');
+export const ChevronDownIcon = icon('m5 9 7 7 7-7');
+export const HeadlightIcon = icon('M12 5Q22 5 22 12Q22 19 12 19Q8.5 12 12 5ZM7 6 2 8M6 11 1.5 13M7 16 2 18');
+export const TerminalIcon = icon('M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2ZM7 9l3 3-3 3m6 0h4');
+export const ShieldCheckIcon = icon('M12 2 3.5 5.5V11q0 7 8.5 11 8.5-4 8.5-11V5.5ZM8 12l2.7 2.7L16 9.3');
+export const PauseIcon = icon('M7 5h3v14H7zM14 5h3v14h-3z', true);
+export const PencilIcon = icon('m15 5 4 4M4 16 17 3a2 2 0 0 1 3 0l1 1a2 2 0 0 1 0 3L8 20l-5 1Z');
+export const MountainIcon = icon('M2 20 10 4l4 8 3-5 5 13ZM7 10l2 2 2-2 3 3');
+export const SunIcon = icon('M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5');
+
+export function SignalBars({ level, color }: { level: 0 | 1 | 2 | 3 | 4; color: string }) {
+  return <Svg width={19} height={16} viewBox="0 0 19 16">
+    {[4, 8, 12, 16].map((h, i) => <Rect key={h} x={i * 5} y={16 - h} width={3.3} height={h}
+      rx={1.5} fill={color} opacity={i < level ? 1 : 0.28} />)}
+  </Svg>;
+}
 export const BluetoothIcon = icon('m5 6 14 11-7 5V2l7 5L5 18');
 export const WifiIcon = icon('M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0M8.5 16a5.5 5.5 0 0 1 7 0M12 19.5h.01');
 export const BatteryIcon = icon('M4 6h13q2 0 2 2v8q0 2-2 2H4q-2 0-2-2V8q0-2 2-2ZM22 10v4M6 10v4m4-4v4m4-4v4');

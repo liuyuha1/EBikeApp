@@ -1,3 +1,5 @@
+import type { AssistMode } from '../theme/tokens';
+
 export const SIGNAL_CATALOG = [
   { id: 0, key: "ia", label: "A相电流 Ia", unit: "A", signed: true, scale: 0.01, dec: 2, group: "curr", pane: "top" },
   { id: 1, key: "ib", label: "B相电流 Ib", unit: "A", signed: true, scale: 0.01, dec: 2, group: "curr", pane: "top" },
@@ -34,6 +36,36 @@ export const SLOT_COLORS = ['#38bdf8', '#4ade80', '#fb923c', '#f43f5e', '#22c55e
 
 
 export type SignalKey = typeof SIGNAL_CATALOG[number]['key'];
+export const CONSUMER_RIDE_CHANNELS = [16, 22, 6, 23, 4, 19, 7, 21];
+
+const gearModes: AssistMode[] = ['OFF', 'ECO', 'NORM', 'SPORT', 'TURBO', 'SMART'];
+export function gearLevelForMode(mode: AssistMode, gearCount: 3 | 5) {
+  return Math.min(gearCount, gearModes.indexOf(mode));
+}
+
+export function modeForGearLevel(level: number | null | undefined, _gearCount: 3 | 5): AssistMode | null {
+  // A reported level is authoritative even before the gear configuration has refreshed.
+  if (level == null || !Number.isInteger(level) || level < 0 || level > 5) return null;
+  return gearModes[level];
+}
+
+type SpeedReading = { speed: number; hasSpeed: boolean; source: 'wheel' | 'stat' | 'rpm' | 'none' };
+export function resolveLiveSpeed(
+  samples?: Partial<Record<SignalKey, number | null>> | null,
+  ctrl?: { kmh?: number | null } | null,
+  wheelCircMm = 2198, motorGearRatio = 5,
+): SpeedReading {
+  if (samples?.wheel_kmh != null && Number.isFinite(samples.wheel_kmh))
+    return { speed: Math.max(0, samples.wheel_kmh), hasSpeed: true, source: 'wheel' };
+  if (ctrl?.kmh != null && Number.isFinite(ctrl.kmh))
+    return { speed: Math.max(0, ctrl.kmh), hasSpeed: true, source: 'stat' };
+  if (samples?.rpm != null && Number.isFinite(samples.rpm)) {
+    const speed = Math.abs(samples.rpm) / Math.max(1, motorGearRatio) * wheelCircMm * 60 / 1_000_000;
+    return { speed, hasSpeed: true, source: 'rpm' };
+  }
+  return { speed: 0, hasSpeed: false, source: 'none' };
+}
+
 export const RING_SIZE = 65536; // Five seconds at 8 kHz, with space for packet jitter.
 export class TelemetryRingBuffer {
   revision = 0;
@@ -158,6 +190,11 @@ export type Preset = {
   size: number; crc32_hex: string; sha256: string; filename: string; updated_at: number;
 };
 export interface Tasks {
+  ctrl: Task & {
+    gear: number | null; drive: number | null; kmh: number | null;
+    vbus_v: number | null; ibus_a: number | null; fault_hex: string | null;
+    moe: boolean | null; boot: number | null; owned_by_display: boolean; light: boolean | null;
+  };
   status: {
     esp_connected: boolean; esp_accept_enabled: boolean; is_local_lan: boolean; esp_addr: string | null;
     live_hz: number; ws_hz: number; target_hz: number; fmt: number; nch: number; total_frames: number;
@@ -200,6 +237,10 @@ export class EbikeApiClient {
         method: query ? 'POST' : 'GET', signal: abort.signal, body, headers,
       });
       const data = await res.json();
+      // A display takeover is a valid response containing the actual gear.
+      if (path === 'ctrl/gear' && data.ctrl && (data.ctrl.owned_by_display || data.owned_by_display) &&
+          (res.status === 409 || data.ok === false))
+        return { ...data, ok: false, ctrl: { ...data.ctrl, owned_by_display: true } } as T;
       if (!res.ok || data.ok === false) throw new Error(data.error || data.message || 'HTTP ' + res.status);
       return data as T;
     } finally {
@@ -208,6 +249,10 @@ export class EbikeApiClient {
   }
 
   status = () => this.request<Tasks['status']>('status');
+  ctrlStatus = () => this.request<Tasks['ctrl']>('ctrl/status');
+  ctrlStat = () => this.request<Reply<'ctrl'>>('ctrl/stat', {});
+  ctrlGear = (level: number) => this.request<Reply<'ctrl'>>('ctrl/gear', { level });
+  ctrlLight = (on: boolean) => this.request<Reply<'ctrl'>>('ctrl/light', { on: Number(on) });
   fwStatus = () => this.request<Tasks['fw']>('fw/status');
   fwDetect = () => this.request<Reply<'fw'>>('fw/detect', {});
   serverAccept = (enabled: boolean) => this.request<Result & Pick<Tasks['status'], 'esp_accept_enabled' | 'is_local_lan'>>('server/accept', { enabled: Number(enabled) });

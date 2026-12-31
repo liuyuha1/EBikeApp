@@ -1,105 +1,124 @@
-import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, TextInput, View } from 'react-native';
+import { router } from 'expo-router';
+import { memo, useEffect, useState } from 'react';
+import { KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from 'react-native';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
-import { BluetoothIcon, WifiIcon } from '../components/Icons';
-import { Action, Choices, form, Label, scroll, Section, Toggle, useCommand, wrap } from '../components/Care';
-import { backHome, Card, Header, Page, ui } from '../components/UI';
-import { useEbike, type Preferences } from '../store/EbikeContext';
-import { EbikeApiClient, type StreamRate } from '../protocol/ebikeProtocol';
+import { BikeIcon, CheckCircleIcon, ChevronRightIcon, CloudDownloadIcon, WifiIcon } from '../components/Icons';
+import { Action, Label, scroll, Section } from '../components/Care';
+import { backHome, Card, Header, Page, SpringPressable, ui, useToast } from '../components/UI';
+import { useBikeSettings, useEbike, type Preferences } from '../store/EbikeContext';
+import { EbikeApiClient } from '../protocol/ebikeProtocol';
 
-const rates: StreamRate[] = [100,200,500,1000,2000,4000,8000];
-const modes = {lan:'局域网直连',cloud:'公网云端',demo:'离线演示'};
+const modes = {
+  lan: ['局域网直连', '同一 Wi-Fi 下低延迟直连', WifiIcon],
+  cloud: ['公网云端', '外出远程同步状态', CloudDownloadIcon],
+  demo: ['离线体验模式', '无需硬件即可完整体验', BikeIcon],
+} as const;
 type Mode = Preferences['connectionMode'];
 
-function Radar({ demo }: {demo:boolean}) {
-  const {theme,reduceMotion} = useEbike();
+const Radar = memo(function Radar({ mode }: { mode: Mode }) {
+  const { theme, reduceMotion } = useBikeSettings();
   const progress = useSharedValue(0);
-  useEffect(()=>{
-    progress.value=reduceMotion ? 0.3 : withRepeat(withTiming(1,{duration:2600,easing:Easing.linear}),-1);
-    return ()=>cancelAnimation(progress);
-  },[progress,reduceMotion]);
-  function usePulse(i:number) {
-    return useAnimatedStyle(()=>{
-      const p = (progress.value+i/3)%1;
-      return {opacity:1-p*0.92,transform:[{scale:0.42+p*0.58}]};
+  useEffect(() => {
+    progress.set(reduceMotion ? 0.2 : withRepeat(withTiming(1, { duration: 2800, easing: Easing.linear }), -1));
+    return () => cancelAnimation(progress);
+  }, [progress, reduceMotion]);
+  function usePulse(i: number) {
+    return useAnimatedStyle(() => {
+      const p = (progress.value + i / 3) % 1;
+      return { opacity: (1 - p) ** 1.5, transform: [{ scale: 0.37 + p * 0.63 }] };
     });
   }
-  const rings = [usePulse(0),usePulse(1),usePulse(2)];
-  const Icon = demo ? BluetoothIcon : WifiIcon;
-  return <View style={{height:164,alignItems:'center',justifyContent:'center'}}>
-    {rings.map((motion,i)=><Animated.View key={i} style={[{position:'absolute',width:150,height:150,borderRadius:75,
-      borderWidth:1,borderColor:'#639DD752',backgroundColor:'#679CD51C'},motion]} />)}
-    <View style={[ui.round,{width:62,height:62,borderRadius:31,backgroundColor:theme.brandSoft,borderWidth:1,
-      borderColor:'#FFFFFFBD',boxShadow:'0 5px 15px #3474B626'}]}><Icon color={theme.brand} size={22} /></View>
+  const rings = [usePulse(0), usePulse(1), usePulse(2)];
+  const Icon = modes[mode][2];
+  return <View style={{ height: 172, alignItems: 'center', justifyContent: 'center' }}>
+    {rings.map((motion, i) => <Animated.View key={i} style={[{
+      position: 'absolute', width: 172, height: 172, borderRadius: 86, borderWidth: 1,
+      borderColor: theme.brand + '88', backgroundColor: theme.brand + '22',
+    }, motion]} />)}
+    <View style={[ui.round, { width: 64, height: 64, borderRadius: 32, backgroundColor: theme.card,
+      borderWidth: 1, borderColor: theme.cardBorder, boxShadow: '0 5px 15px #3474B626' }]}>
+      <Icon color={theme.brand} size={26} />
+    </View>
   </View>;
-}
+});
 
 export default function ConnectScreen() {
-  const {theme,prefs,updatePrefs,api,status,rideSession,fw,connected} = useEbike();
-  const [lan,setLan] = useState(prefs.lanUrl);
-  const [cloud,setCloud] = useState(prefs.cloudUrl);
-  const [trying,setTrying] = useState<Mode>();
-  const {run,busy} = useCommand();
+  const { theme, prefs, updatePrefs, api, rideSession, connected } = useEbike();
+  const [lan, setLan] = useState(prefs.lanUrl);
+  const [cloud, setCloud] = useState(prefs.cloudUrl);
+  const [trying, setTrying] = useState<Mode>();
+  const [choice, setChoice] = useState<Mode>(prefs.connectionMode);
+  const toast = useToast();
   const current = prefs.connectionMode;
-  const locked = !!rideSession || busy;
-  function connect(mode:Mode) {
-    if (mode==='demo') { updatePrefs({connectionMode:mode}); return; }
-    void run(async()=>{
-      const url = (mode==='lan'?lan:cloud).trim().replace(/\/+$/,'');
-      if (!/^https?:\/\/[^\s/?#@]+$/i.test(url)) throw new Error('请输入完整的 HTTP 或 HTTPS 服务器地址');
-      setTrying(mode);
-      try {
-        const server = await new EbikeApiClient(url).status();
-        if (typeof server.esp_connected !== 'boolean') throw new Error('服务器未返回车辆状态');
-        updatePrefs({connectionMode:mode,...(mode==='lan'?{lanUrl:url}:{cloudUrl:url})});
-      } finally { setTrying(undefined); }
-    });
+  const locked = !!rideSession || !!trying;
+  async function connect(id: Mode) {
+    if (locked) return;
+    if (id === 'demo') {
+      updatePrefs({ connectionMode: id });
+      return;
+    }
+    const url = (id === 'lan' ? lan : cloud).trim().replace(/\/+$/, '');
+    if (!/^https?:\/\/[^\s/?#@]+$/i.test(url)) return toast('请填写完整的车辆连接地址');
+    setTrying(id);
+    try {
+      const server = await new EbikeApiClient(url).status();
+      if (typeof server.esp_connected !== 'boolean') throw new Error();
+      updatePrefs({ connectionMode: id, ...(id === 'lan' ? { lanUrl: url } : { cloudUrl: url }) });
+      toast(server.esp_connected ? '车辆已连接' : '暂时找不到车辆，请检查车辆电源');
+    } catch {
+      toast('连接失败，请检查网络和车辆地址');
+    } finally {
+      setTrying(undefined);
+    }
   }
-  return <Page>
-    <Header title="连接与车辆" right={<Action tone="link" label="完成" disabled={!!trying} onPress={backHome} />} />
-    <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={scroll} showsVerticalScrollIndicator={false}>
-      <Label style={{textAlign:'center',color:theme.brand,marginTop:6}}>{modes[trying ?? current]}
-        {trying?' · 连接中…':api && !status?' · 等待服务器':!connected?' · 车端离线':''}</Label>
-      <Radar demo={!api} />
-      <Section title={rideSession?'结束骑行后可切换连接':'选择连接方式'} />
-      {(['lan','cloud','demo'] as const).map((id,i)=>{
-        const active = current === id;
-        const url = id==='lan'?lan:cloud;
-        const linked = active && (id==='demo' || (!!status && url.trim()===api?.baseUrl));
-        return <Card key={id} style={{...form,marginBottom:10,borderWidth:1,borderColor:active?theme.brand:theme.card,
-          backgroundColor:active?theme.brandSoft:theme.card}}>
-          <View style={[ui.between,{gap:6}]}>
-            <View style={{flex:1,gap:5}}>
-              <Label style={ui.heading}>{modes[id]}{id==='demo'?'模式':''}</Label>
-              <View style={[ui.row,{gap:3}]}>
-                {[4,7,10,13].map(h=><View key={h} style={{height:h,width:3,borderRadius:2,alignSelf:'flex-end',backgroundColor:linked?'#16AD77':theme.textTertiary}} />)}
-                <Label subtle> {['8 kHz 高速','100 Hz 远程','Demo · 无需硬件'][i]}</Label>
+
+  return <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <Page>
+      <Header title="连接与车辆" right={<Action tone="link" label="完成" disabled={!!trying} onPress={backHome} />} />
+      <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={scroll}
+        showsVerticalScrollIndicator={false}>
+        <Radar mode={trying ?? current} />
+        <Label style={{ textAlign: 'center', fontSize: 16 }}>
+          {modes[trying ?? current][0]}{trying ? ' · 连接中…' : api ? connected ? ' · 已连接' : ' · 未连接' : ''}
+        </Label>
+        <Section title={rideSession ? '结束骑行后可切换连接' : '选择连接方式'} />
+        {(['lan', 'cloud', 'demo'] as const).map(id => {
+          const active = current === id;
+          const open = choice === id;
+          const url = id === 'lan' ? lan : cloud;
+          const [title, subtitle, Icon] = modes[id];
+          const linked = active && connected && url.trim() === api?.baseUrl;
+          return <Card key={id} style={{ marginBottom: 12, padding: 15, gap: 15,
+            borderColor: open ? theme.brand : theme.cardBorder, backgroundColor: open ? theme.brandSoft : theme.card }}>
+            <SpringPressable haptic disabled={locked} accessibilityState={{ selected: active, expanded: open }}
+              style={[ui.row, { gap: 12, minHeight: 52 }]} onPress={() => {
+                setChoice(id);
+                if (id === 'demo') void connect(id);
+              }}>
+              <View style={[ui.round, { borderRadius: 15, backgroundColor: open ? theme.card : theme.chipBg }]}>
+                <Icon color={open ? theme.brand : theme.textSecondary} size={21} />
               </View>
-            </View>
-            <Action tone="main" label={trying===id?'连接中':linked?'已连接':'连接'} disabled={locked || linked} onPress={()=>connect(id)} />
-          </View>
-          {id!=='demo' && <TextInput accessibilityLabel={modes[id]+'地址'} value={url}
-            onChangeText={id==='lan'?setLan:setCloud} autoCapitalize="none" autoCorrect={false}
-            editable={!locked} keyboardType="url" returnKeyType="done" onSubmitEditing={()=>connect(id)}
-            style={{color:theme.ink,padding:10,minHeight:41,backgroundColor:theme.chipBg,borderRadius:10}} />}
-          {id==='lan' && <View style={wrap}>{['192.168.0.135:18082','192.168.0.100:18082'].map(ip=>
-            <Pressable disabled={locked} key={ip} onPress={()=>setLan('http://'+ip)}
-              style={{borderRadius:10,padding:7,backgroundColor:theme.chipBg}}><Label subtle>{ip}</Label></Pressable>)}</View>}
-        </Card>;
-      })}
-      {api && status && <>
-        <Section title="实时服务器控制" />
-        <Card style={form}>
-          <Toggle label="车端接入开关" value={status.esp_accept_enabled} change={v=>void run(()=>api.serverAccept(v))} />
-          <Label>流速率切换 · {status.ws_hz} Hz</Label>
-          <Choices options={rates} value={status.target_hz as StreamRate} disabled={busy}
-            change={hz=>void run(()=>api.streamRate(hz))} display={hz=>hz+' Hz'} />
-          <Label subtle>{fw?.name || '未识别固件'} · {connected?'车端在线':'等待车辆接入'}</Label>
-          <Action label="一键识别固件" disabled={!connected || busy} onPress={()=>void run(api.fwDetect)} />
-          <Action label="切换至骑行采样通道" disabled={!connected || busy}
-            onPress={()=>void run(()=>api.vchSet([4,5,16,19,22,23,7,6]))} />
-        </Card>
-      </>}
-    </ScrollView>
-  </Page>;
+              <View style={{ flex: 1, gap: 5 }}>
+                <Label style={{ fontSize: 16, fontWeight: '700' }}>{title}</Label>
+                <Label subtle>{subtitle}</Label>
+              </View>
+              {active ? <CheckCircleIcon color={theme.brand} size={20} /> : <ChevronRightIcon size={17} color={theme.textTertiary} />}
+            </SpringPressable>
+            {open && id !== 'demo' && <View style={[ui.row, { gap: 8 }]}>
+              <TextInput accessibilityLabel={title + '地址'} value={url} onChangeText={id === 'lan' ? setLan : setCloud}
+                autoCapitalize="none" autoCorrect={false} editable={!locked} keyboardType="url"
+                returnKeyType="done" onSubmitEditing={() => connect(id)}
+                style={{ flex: 1, color: theme.ink, padding: 10, minHeight: 46, backgroundColor: theme.card, borderRadius: 12 }} />
+              <Action tone="main" label={trying === id ? '连接中' : linked ? '已连接' : '连接'}
+                disabled={locked || linked} onPress={() => connect(id)} />
+            </View>}
+          </Card>;
+        })}
+        <SpringPressable onPress={() => router.push('/lab?tab=link')} style={[ui.between, { minHeight: 48, paddingHorizontal: 8 }]}>
+          <Label subtle style={{ fontSize: 14 }}>高级连接设置</Label>
+          <ChevronRightIcon color={theme.textTertiary} size={16} />
+        </SpringPressable>
+      </ScrollView>
+    </Page>
+  </KeyboardAvoidingView>;
 }

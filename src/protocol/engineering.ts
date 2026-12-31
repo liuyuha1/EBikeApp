@@ -113,7 +113,7 @@ export function probeEstimate({ steps, summary, ang }: Tasks['probe']) {
 }
 
 export function currentFaults(tasks: Partial<Tasks>) {
-  return (['probe','cal','fw'] as const).flatMap(key => {
+  const faults = (['probe','cal','fw'] as const).flatMap(key => {
     const task = tasks[key];
     if (!task) return [];
     const reason = key === 'probe' && task.stage === 'done' ? tasks.probe?.summary?.reason : 0;
@@ -121,4 +121,14 @@ export function currentFaults(tasks: Partial<Tasks>) {
       (key === 'fw' && /^(error|fault)$/i.test(tasks.fw?.variant ?? ''));
     return issue ? [key + ' · ' + (task.message || task.error || task.fault || task.stage || '固件异常')] : [];
   });
+  const code = tasks.ctrl?.fault_hex;
+  if (code && Number.parseInt(code, 16) > 0) faults.push('ctrl · ' + code);
+  return faults;
+}
+
+export function riderFault(issue: string) {
+  const names: Record<string, string> = {
+    probe: '动力检测异常', cal: '电池检测异常', fw: '驱动系统识别异常', ctrl: '动力系统异常',
+  };
+  return names[issue.split(' · ')[0]] ?? '车辆状态异常';
 }

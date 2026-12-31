@@ -1,13 +1,14 @@
 import { Canvas, Group, Line, Path, usePathValue } from '@shopify/react-native-skia';
 import { useFocusEffect } from 'expo-router';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { Modal, ScrollView, Text, View } from 'react-native';
 import { useDerivedValue, useFrameCallback, useSharedValue, type FrameInfo, type SharedValue } from 'react-native-reanimated';
 import { RING_SIZE, SIGNAL_CATALOG, SLOT_COLORS, VCH_PRESETS, type TelemetryRingBuffer } from '../protocol/ebikeProtocol';
 import { simulateScope, tracePoints } from '../protocol/scope';
 import { useBikeSettings, useEbike } from '../store/EbikeContext';
 import { Action, Choices, Label, useCommand, wrap } from './Care';
-import { Card, ui } from './UI';
+import { CheckCircleIcon, ChevronDownIcon } from './Icons';
+import { Card, SpringPressable, ui } from './UI';
 
 type Plot = { traces: Float32Array[]; revision: number; advance: number; duration: number };
 const height = 252;
@@ -111,21 +112,21 @@ function Channels({ids,paused,hidden,toggle,pick}:{
     const signal=SIGNAL_CATALOG[id];
     const off=!!(hidden & (1<<i));
     return <Card key={i} style={{padding:10,flexBasis:'47%',flexGrow:1,borderRadius:14}}>
-      <Pressable accessibilityRole="switch" accessibilityState={{checked:!off}} onPress={()=>toggle(i)}
-        style={[ui.row,{gap:5,minHeight:37,opacity:off?0.45:1}]}>
+      <SpringPressable accessibilityRole="switch" accessibilityState={{checked:!off}} onPress={()=>toggle(i)}
+        style={[ui.row,{gap:5,minHeight:44,opacity:off?0.45:1}]}>
         <View style={{width:10,height:10,borderRadius:3,backgroundColor:SLOT_COLORS[i]}} />
         <Label subtle>CH{i}</Label>
         <Label style={{...ui.digits,flexShrink:1,fontSize:13}}>{Number.isFinite(values[i])?values[i].toFixed(signal.dec)+' '+signal.unit:'—'}</Label>
-      </Pressable>
-      <Pressable style={[ui.between,{minHeight:35,borderTopWidth:1,borderColor:theme.line}]} onPress={()=>pick(i)}>
-        <Label subtle style={{flex:1}}>{signal.label}</Label><Label>⌄</Label>
-      </Pressable>
+      </SpringPressable>
+      <SpringPressable style={[ui.between,{minHeight:44,borderTopWidth:1,borderColor:theme.line}]} onPress={()=>pick(i)}>
+        <Label subtle style={{flex:1}}>{signal.label}</Label><ChevronDownIcon color={theme.textSecondary} size={15} />
+      </SpringPressable>
     </Card>;
   })}</View>;
 }
 
 export default function OscilloscopeSkia() {
-  const { theme,api,ringRef,controller,vch,status,streaming }=useEbike();
+  const { theme,api,ringRef,controller,vch,status,streaming,markScopeChannelOverride }=useEbike();
   const ids=status?.fmt===2 ? VCH_PRESETS.foc : vch?.channels ?? VCH_PRESETS.foc;
   const [ms,setMs]=useState(200);
   const [dual,setDual]=useState(true);
@@ -137,6 +138,7 @@ export default function OscilloscopeSkia() {
   function assign(next:number[]) {
     setSlot(undefined);
     void run(async()=>{
+      markScopeChannelOverride(true);
       await controller.vchSet(next);
       if (!api) ringRef.current.clear();
       setCapture(undefined);
@@ -171,10 +173,10 @@ export default function OscilloscopeSkia() {
           <View style={ui.between}><Label style={ui.heading}>CH{slot} · 分配信号</Label>
             <Action label="取消" tone="link" onPress={()=>setSlot(undefined)} /></View>
           <ScrollView contentContainerStyle={{paddingBottom:32}}>{SIGNAL_CATALOG.map(s=>
-            <Pressable key={s.id} style={[ui.between,{minHeight:47,borderBottomWidth:1,borderColor:theme.line}]}
+            <SpringPressable key={s.id} style={[ui.between,{minHeight:47,borderBottomWidth:1,borderColor:theme.line}]}
               onPress={()=>assign(ids.map((v,i)=>i===slot?s.id:v))}>
-              <Label>{slot!=null && ids[slot]===s.id?'✓ ':''}{s.label}</Label><Label subtle>{s.unit}</Label>
-            </Pressable>)}</ScrollView>
+              <View style={ui.row}>{slot!=null && ids[slot]===s.id && <CheckCircleIcon color={theme.brand} size={16} />}<Label>{s.label}</Label></View><Label subtle>{s.unit}</Label>
+            </SpringPressable>)}</ScrollView>
         </View>
       </View>
     </Modal>
