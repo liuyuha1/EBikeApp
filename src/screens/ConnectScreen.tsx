@@ -1,17 +1,19 @@
-import { router } from 'expo-router';
 import { memo, useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from 'react-native';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
-import { BikeIcon, CheckCircleIcon, ChevronRightIcon, CloudDownloadIcon, WifiIcon } from '../components/Icons';
-import { Action, Label, scroll, Section } from '../components/Care';
-import { backHome, Card, Header, Page, SpringPressable, ui, useToast } from '../components/UI';
+import { BikeIcon, ChevronRightIcon, CloudDownloadIcon, SlidersIcon, WifiIcon } from '../components/Icons';
+import { Action, Label, Menu, scroll, Section } from '../components/Care';
+import { OptionCard } from '../components/OptionCard';
+import { iosFont } from '../components/Typography';
+import { badges } from '../theme/tokens';
+import { backHome, Header, Page, ui, useToast } from '../components/UI';
 import { useBikeSettings, useEbike, type Preferences } from '../store/EbikeContext';
 import { EbikeApiClient } from '../protocol/ebikeProtocol';
 
 const modes = {
-  lan: ['局域网直连', '同一 Wi-Fi 下低延迟直连', WifiIcon],
-  cloud: ['公网云端', '外出远程同步状态', CloudDownloadIcon],
-  demo: ['离线体验模式', '无需硬件即可完整体验', BikeIcon],
+  lan: ['局域网直连', '同一 Wi-Fi 下低延迟直连', WifiIcon, badges.blue],
+  cloud: ['公网云端', '外出远程同步状态', CloudDownloadIcon, badges.indigo],
+  demo: ['离线体验模式', '无需硬件即可完整体验', BikeIcon, badges.mint],
 } as const;
 type Mode = Preferences['connectionMode'];
 
@@ -29,15 +31,16 @@ const Radar = memo(function Radar({ mode }: { mode: Mode }) {
     });
   }
   const rings = [usePulse(0), usePulse(1), usePulse(2)];
-  const Icon = modes[mode][2];
+  const [, , Icon, colors] = modes[mode];
+  const tint = colors[1];
   return <View style={{ height: 172, alignItems: 'center', justifyContent: 'center' }}>
     {rings.map((motion, i) => <Animated.View key={i} style={[{
       position: 'absolute', width: 172, height: 172, borderRadius: 86, borderWidth: 1,
-      borderColor: theme.brand + '88', backgroundColor: theme.brand + '22',
+      borderColor: tint + '88', backgroundColor: tint + '22',
     }, motion]} />)}
     <View style={[ui.round, { width: 64, height: 64, borderRadius: 32, backgroundColor: theme.card,
-      borderWidth: 1, borderColor: theme.cardBorder, boxShadow: '0 5px 15px #3474B626' }]}>
-      <Icon color={theme.brand} size={26} />
+      borderWidth: 1, borderColor: theme.cardBorder, boxShadow: '0 4px 14px rgba(0,0,0,0.07)' }]}>
+      <Icon color={tint} size={26} />
     </View>
   </View>;
 });
@@ -82,42 +85,33 @@ export default function ConnectScreen() {
           {modes[trying ?? current][0]}{trying ? ' · 连接中…' : api ? connected ? ' · 已连接' : ' · 未连接' : ''}
         </Label>
         <Section title={rideSession ? '结束骑行后可切换连接' : '选择连接方式'} />
-        {(['lan', 'cloud', 'demo'] as const).map(id => {
-          const active = current === id;
-          const open = choice === id;
-          const url = id === 'lan' ? lan : cloud;
-          const [title, subtitle, Icon] = modes[id];
-          const linked = active && connected && url.trim() === api?.baseUrl;
-          return <Card key={id} style={{ marginBottom: 12, padding: 15, gap: 15,
-            borderColor: open ? theme.brand : theme.cardBorder, backgroundColor: open ? theme.brandSoft : theme.card }}>
-            <SpringPressable haptic disabled={locked} accessibilityState={{ selected: active, expanded: open }}
-              style={[ui.row, { gap: 12, minHeight: 52 }]} onPress={() => {
-                setChoice(id);
-                if (id === 'demo') void connect(id);
-              }}>
-              <View style={[ui.round, { borderRadius: 15, backgroundColor: open ? theme.card : theme.chipBg }]}>
-                <Icon color={open ? theme.brand : theme.textSecondary} size={21} />
-              </View>
-              <View style={{ flex: 1, gap: 5 }}>
-                <Label style={{ fontSize: 16, fontWeight: '700' }}>{title}</Label>
-                <Label subtle>{subtitle}</Label>
-              </View>
-              {active ? <CheckCircleIcon color={theme.brand} size={20} /> : <ChevronRightIcon size={17} color={theme.textTertiary} />}
-            </SpringPressable>
-            {open && id !== 'demo' && <View style={[ui.row, { gap: 8 }]}>
+        <View style={{ gap: 12 }}>
+          {(['lan', 'cloud', 'demo'] as const).map(id => {
+            const active = current === id;
+            const open = choice === id;
+            const url = id === 'lan' ? lan : cloud;
+            const [title, subtitle, icon, colors] = modes[id];
+            const linked = active && connected && url.trim() === api?.baseUrl;
+            const editor = open && id !== 'demo' && <>
               <TextInput accessibilityLabel={title + '地址'} value={url} onChangeText={id === 'lan' ? setLan : setCloud}
                 autoCapitalize="none" autoCorrect={false} editable={!locked} keyboardType="url"
                 returnKeyType="done" onSubmitEditing={() => connect(id)}
-                style={{ flex: 1, color: theme.ink, padding: 10, minHeight: 46, backgroundColor: theme.card, borderRadius: 12 }} />
+                style={{ fontFamily: iosFont, flex: 1, minWidth: 0, color: theme.ink, padding: 10, minHeight: 46,
+                  backgroundColor: theme.card, borderRadius: 16 }} />
               <Action tone="main" label={trying === id ? '连接中' : linked ? '已连接' : '连接'}
                 disabled={locked || linked} onPress={() => connect(id)} />
-            </View>}
-          </Card>;
-        })}
-        <SpringPressable onPress={() => router.push('/lab?tab=link')} style={[ui.between, { minHeight: 48, paddingHorizontal: 8 }]}>
-          <Label subtle style={{ fontSize: 14 }}>高级连接设置</Label>
-          <ChevronRightIcon color={theme.textTertiary} size={16} />
-        </SpringPressable>
+            </>;
+            return <OptionCard key={id} icon={icon} colors={colors} selected={open} disabled={locked} editor={editor}
+              inactive={<ChevronRightIcon size={17} color={theme.textTertiary} />} onPress={() => {
+                setChoice(id);
+                if (id === 'demo') void connect(id);
+              }}>
+              <Label style={ui.rowTitle}>{title}</Label>
+              <Label subtle style={{ fontSize: 13 }}>{subtitle}{active && !open && ' · 当前'}</Label>
+            </OptionCard>;
+          })}
+          <Menu rows={[{ icon: SlidersIcon, colors: badges.charcoal, title: '高级连接设置', href: '/lab?tab=link' }]} />
+        </View>
       </ScrollView>
     </Page>
   </KeyboardAvoidingView>;

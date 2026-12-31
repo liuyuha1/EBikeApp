@@ -1,13 +1,14 @@
 import { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { Label, scroll, Section, wrap } from '../components/Care';
-import { AlertTriangleIcon, CheckCircleIcon, ShieldCheckIcon, WifiIcon } from '../components/Icons';
+import { Text } from '../components/Typography';
+import { AlertTriangleIcon, BoltIcon, CheckCircleIcon, CpuIcon, IconBadge, ShieldCheckIcon, WifiIcon } from '../components/Icons';
 import { Card, Header, Page, Primary, ui, useToast } from '../components/UI';
 import { currentFaults, riderFault } from '../protocol/engineering';
 import { modeForGearLevel } from '../protocol/ebikeProtocol';
 import { useEbike } from '../store/EbikeContext';
-import { accents, modeFor } from '../theme/tokens';
+import { accents, badges, modeFor } from '../theme/tokens';
 
 export default function DiagnosticsScreen() {
   const bike = useEbike();
@@ -17,7 +18,7 @@ export default function DiagnosticsScreen() {
   const toast = useToast();
   const faults = currentFaults(bike);
   const positive = dark ? '#62DDB1' : '#077A56';
-  const color = !connected ? theme.textSecondary : faults.length ? accents.TURBO : positive;
+  const colors = !connected ? badges.graphite : faults.length ? badges.red : badges.green;
   const Icon = !connected ? WifiIcon : faults.length ? AlertTriangleIcon : ShieldCheckIcon;
   const firmware = [fw?.variant, fw?.name].join(' ');
   const drive = !api ? '演示系统' : /sensorless/i.test(firmware) ? '无感静音驱动' :
@@ -25,12 +26,12 @@ export default function DiagnosticsScreen() {
   const gear = modeForGearLevel(ctrl?.gear, limits?.snap?.gears ?? 5);
   const link = { lan: '局域网直连', cloud: '云端互联', demo: '体验模式' }[prefs.connectionMode];
   const grid = [
-    ['驱动类型', drive],
+    ['驱动类型', drive, CpuIcon, badges.indigo],
     ['当前档位', !gear || !connected ? '待同步' : ctrl?.owned_by_display ? '仪表接管 · L' + ctrl.gear :
-      'L' + ctrl?.gear + ' · ' + modeFor(gear).title],
-    ['连接状态', connected ? link : '未连接'],
-    ['系统保护', connected && limits?.snap && !faults.length ? '正常生效' : '待读取'],
-  ];
+      'L' + ctrl?.gear + ' · ' + modeFor(gear).title, BoltIcon, badges.orange],
+    ['连接状态', connected ? link : '未连接', WifiIcon, badges.blue],
+    ['系统保护', connected && limits?.snap && !faults.length ? '正常生效' : '待读取', ShieldCheckIcon, badges.green],
+  ] as const;
   const chips = ['动力系统', '电池管理', '助力配置', '无线连接', faults.length + ' 条异常'];
   const ok = [!!ctrl && !faults.length, !!cal?.snap, !!limits?.snap, connected, !faults.length];
   async function refresh() {
@@ -50,10 +51,8 @@ export default function DiagnosticsScreen() {
     <Header title="车辆健康诊断" />
     <ScrollView contentContainerStyle={scroll} showsVerticalScrollIndicator={false}>
       <Card style={{ marginTop: 8, alignItems: 'center', gap: 11, paddingVertical: 24 }}>
-        <View style={[ui.round, { width: 70, height: 70, borderRadius: 35, backgroundColor: color + '14' }]}>
-          <Icon color={color} size={36} />
-        </View>
-        <Label style={{ fontWeight: '800', fontSize: 21 }}>
+        <IconBadge icon={Icon} colors={colors} size={58} />
+        <Label style={{ fontWeight: '600', fontSize: 21 }}>
           {!connected ? '车辆未连接' : faults.length ? '检测到异常' : busy ? '正在检查车辆' : '暂未发现异常'}
         </Label>
         <Label subtle style={{ lineHeight: 20, textAlign: 'center' }}>
@@ -63,8 +62,12 @@ export default function DiagnosticsScreen() {
       </Card>
       <Section title="车辆状态" />
       <View style={wrap}>
-        {grid.map(([k, v]) => <Card key={k} style={{ flexBasis: '47%', flexGrow: 1, padding: 15, gap: 10, borderRadius: 17 }}>
-          <Label subtle>{k}</Label><Label style={{ ...ui.digits, fontSize: 15 }}>{v}</Label>
+        {grid.map(([k, v, icon, gradient]) => <Card key={k} style={{ flexBasis: '47%', flexGrow: 1, padding: 15, gap: 10 }}>
+          <View style={[ui.row, { gap: 8 }]}>
+            <IconBadge icon={icon} colors={gradient} size={28} />
+            <Label subtle style={{ fontSize: 14, flexShrink: 1 }}>{k}</Label>
+          </View>
+          <Label style={{ ...ui.digits, fontSize: 16, fontWeight: '500' }}>{v}</Label>
         </Card>)}
       </View>
       <View style={[wrap, { marginTop: 15 }]}>

@@ -1,13 +1,14 @@
 import { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
-import { ActivityIcon, BoltIcon } from '../components/Icons';
+import { Text } from '../components/Typography';
+import { ActivityIcon, BoltIcon, IconBadge, SlidersIcon } from '../components/Icons';
 import { ElevationProfileCard, RideSplitsCard, RideTrackCard } from '../components/RideCharts';
 import { Card, Header, Page, SpringPressable, ui } from '../components/UI';
 import { useBikeSettings } from '../store/EbikeContext';
 import { distanceIn, durationText, type RideSession } from '../store/ride';
 import { sample } from '../store/sampleRide';
-import { ASSIST_MODES } from '../theme/tokens';
+import { ASSIST_MODES, badges } from '../theme/tokens';
 
 export { RideTrackCard, ElevationProfileCard, RideSplitsCard };
 
@@ -26,7 +27,10 @@ export function AssistModeBreakdownCard({ ride }: { ride: RideSession }) {
   return (
     <>
       <Card style={{ gap: 16 }}>
-        <Text style={[ui.heading, { color: theme.ink }]}>助力模式分布</Text>
+        <View style={[ui.row, { gap: 8 }]}>
+          <IconBadge icon={SlidersIcon} colors={badges.indigo} size={30} />
+          <Text style={[ui.heading, { color: theme.ink }]}>助力模式分布</Text>
+        </View>
         <View style={[ui.row, { gap: 18 }]}>
           <View style={{ width: '42%', maxWidth: 145, aspectRatio: 1, justifyContent: 'center', alignItems: 'center' }}>
             <Svg width="100%" height="100%" viewBox="0 0 116 116">
@@ -61,12 +65,12 @@ export function AssistModeBreakdownCard({ ride }: { ride: RideSession }) {
       </Card>
       <Card style={{ flexDirection: 'row' }}>
         <View style={{ flex: 1, gap: 7 }}>
-          <ActivityIcon color={theme.brand} size={21} />
+          <IconBadge icon={ActivityIcon} colors={badges.pink} size={30} />
           <Text style={{ color: theme.textSecondary, fontSize: 12 }}>平均踏频</Text>
           <Text style={[ui.heading, ui.digits, { color: theme.ink }]}>{Math.round(ride.avgCadence)} rpm</Text>
         </View>
-        <View style={{ flex: 1, gap: 7, borderLeftColor: theme.line, borderLeftWidth: 1, paddingLeft: 20 }}>
-          <BoltIcon color={primary.color} size={21} />
+        <View style={{ flex: 1, gap: 7, borderLeftColor: theme.line, borderLeftWidth: StyleSheet.hairlineWidth, paddingLeft: 20 }}>
+          <IconBadge icon={BoltIcon} colors={badges.gold} size={30} />
           <Text style={{ color: theme.textSecondary, fontSize: 12 }}>峰值速度</Text>
           <Text style={[ui.heading, ui.digits, { color: theme.ink }]}>{distanceIn(ride.maxSpeed, unit).toFixed(1)} {unit}/h</Text>
         </View>
@@ -82,16 +86,16 @@ export default function RideDetailsScreen() {
   const current = history.find(r => r.startedAt === selected?.id && selected.latest === history[0].startedAt) ?? history[0];
   return (
     <Page tab>
-      <Header title="骑行详情" back={false} />
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 14, paddingBottom: 20 }}>
+      <Header title="骑行" back={false} />
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 16, paddingBottom: 20 }}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
           {history.map(ride => {
             const date = new Date(ride.startedAt);
             const label = ride.startedAt ? date.toLocaleDateString() + ' ' + date.toTimeString().slice(0, 5) : '示例骑行';
             return (
               <SpringPressable haptic key={ride.startedAt} accessibilityState={{ selected: current === ride }} onPress={() => select({ id: ride.startedAt, latest: history[0].startedAt })}
-                style={{ backgroundColor: current === ride ? theme.brand : theme.card, borderRadius: 22, minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 9 }}>
-                <Text style={{ color: current === ride ? 'white' : theme.textSecondary, fontSize: 13 }}>
+                style={{ backgroundColor: current === ride ? theme.primary : theme.card, borderRadius: 22, minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 9 }}>
+                <Text style={{ color: current === ride ? theme.onPrimary : theme.textSecondary, fontSize: 14, fontWeight: '500' }}>
                   {label}{ride.simulated && ride.startedAt > 0 ? ' · 体验' : ''}
                 </Text>
               </SpringPressable>

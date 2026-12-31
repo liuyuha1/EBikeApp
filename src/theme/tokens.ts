@@ -1,14 +1,34 @@
 export const lightTheme = {
-  brand: '#2563EB', brandDeep: '#1D4ED8', brandSoft: '#EFF5FF', pageBgTop: '#F6F9FD', pageBgBottom: '#E9F0F8',
-  card: '#FFFFFF', cardBorder: 'rgba(15, 35, 65, 0.065)', ink: '#0F172A',
-  textSecondary: '#526074', textTertiary: '#8593A6', line: '#E6ECF4', chipBg: '#F1F5FA',
+  pageBgTop: '#F2F2F7', pageBgBottom: '#F2F2F7',
+  card: '#FFFFFF', cardBorder: 'rgba(60, 60, 67, 0.06)', ink: '#000000',
+  textSecondary: '#8E8E93', textTertiary: '#AEAEB2', line: 'rgba(60, 60, 67, 0.14)', chipBg: '#F2F2F7',
+  brand: '#007AFF', brandDeep: '#0062CC', brandSoft: 'rgba(0, 122, 255, 0.10)',
+  switchGreen: '#34C759', switchOff: '#E5E5EA', press: 'rgba(0, 0, 0, 0.035)',
+  primary: '#111827', onPrimary: '#FFFFFF',
 };
 export type Theme = typeof lightTheme;
 export const darkTheme: Theme = {
-  brand: '#3B82F6', brandDeep: '#2563EB', brandSoft: '#172842', pageBgTop: '#0A101C', pageBgBottom: '#0F1829',
-  card: '#152033', cardBorder: 'rgba(255, 255, 255, 0.07)', ink: '#F8FAFC',
-  textSecondary: '#94A3B8', textTertiary: '#64748B', line: '#223149', chipBg: '#1C2A40',
+  pageBgTop: '#000000', pageBgBottom: '#000000',
+  card: '#1C1C1E', cardBorder: 'rgba(255, 255, 255, 0.08)', ink: '#FFFFFF',
+  textSecondary: '#8E8E93', textTertiary: '#636366', line: 'rgba(84, 84, 88, 0.45)', chipBg: '#2C2C2E',
+  brand: '#0A84FF', brandDeep: '#0070E0', brandSoft: 'rgba(10, 132, 255, 0.18)',
+  switchGreen: '#30D158', switchOff: '#39393D', press: 'rgba(255, 255, 255, 0.06)',
+  primary: '#FFFFFF', onPrimary: '#111827',
 };
+
+export const badges = {
+  blue: ['#2B95FF', '#007AFF'], green: ['#4CD964', '#28BD4F'], orange: ['#FFAC33', '#FF8A00'],
+  teal: ['#40CBE0', '#00A3BF'], indigo: ['#7A78F0', '#5856D6'], gold: ['#FFB340', '#F59E0B'],
+  sky: ['#5AC8FA', '#0A9FE8'], mint: ['#34D399', '#059669'], graphite: ['#9A9AA0', '#6E6E73'],
+  pink: ['#FF5C7A', '#FF2D55'], charcoal: ['#525258', '#2C2C2E'],
+  red: ['#FF655E', '#FF3026'], purple: ['#C477FF', '#8949E6'],
+} as const;
+export type BadgeColors = readonly [string, string];
+export const assistBadges = {
+  OFF: badges.graphite, ECO: badges.mint, NORM: badges.blue,
+  SPORT: badges.orange, TURBO: badges.red, SMART: badges.purple,
+} satisfies Record<AssistMode, BadgeColors>;
+
 export const accents = {
   OFF: '#64748B', ECO: '#10B981', NORM: '#2563EB', SPORT: '#F59E0B', TURBO: '#EF4444', SMART: '#6366F1',
 };

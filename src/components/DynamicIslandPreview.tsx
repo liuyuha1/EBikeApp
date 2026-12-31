@@ -1,21 +1,22 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { useState } from 'react';
-import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useEbike } from '../store/EbikeContext';
 import { buildLiveActivityPayload } from '../store/liveActivity';
-import { ASSIST_MODES, type AssistMode } from '../theme/tokens';
-import { BoltIcon, MountainIcon, PauseIcon, PlayIcon } from './Icons';
+import { ASSIST_MODES, badges, type AssistMode } from '../theme/tokens';
+import { Text } from './Typography';
+import { BoltIcon, IconBadge, IslandIcon, MountainIcon, PauseIcon, PlayIcon } from './Icons';
 import { SpringPressable, ui } from './UI';
 
 const example = { distance: 12.68, duration: 1765, elevationGainM: 142, paused: false };
 const speeds = { OFF: 15.2, ECO: 19.6, NORM: 23.5, SPORT: 28.4, TURBO: 32.7, SMART: 25.8 };
 
 export function DynamicIslandPreview({ close }: { close: () => void }) {
-  const { prefs, telemetry, rideSession, reduceMotion, liveActivityActive } = useEbike();
+  const { theme, prefs, telemetry, rideSession, reduceMotion, liveActivityActive } = useEbike();
   const [mode, setMode] = useState<AssistMode>();
   const [paused, setPaused] = useState<boolean>();
   const insets = useSafeAreaInsets();
+  const caption = [styles.caption, { color: theme.textSecondary }];
   const ride = rideSession ?? example;
   const assistMode = mode ?? prefs.assistMode;
   const p = buildLiveActivityPayload({ ...prefs, assistMode }, { ...ride, paused: paused ?? ride.paused },
@@ -30,28 +31,29 @@ export function DynamicIslandPreview({ close }: { close: () => void }) {
     <Text style={[styles.label, { fontSize: size > 20 ? 13 : 9 }]}>{p.unit}</Text>
   </View>;
   return <Modal transparent visible animationType={reduceMotion ? 'none' : 'fade'} onRequestClose={close}>
-    <View style={{ flex: 1, backgroundColor: '#020917AC', justifyContent: 'center', alignItems: 'center',
+    <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center',
       paddingTop: Math.max(10, insets.top), paddingBottom: Math.max(10, insets.bottom), paddingHorizontal: 10 }}>
-      <LinearGradient colors={['#223A58', '#354F71', '#1C324E']} style={{ width: '100%', maxWidth: 420,
-        maxHeight: '100%', borderRadius: 30, overflow: 'hidden' }}>
+      <View style={[ui.card, { backgroundColor: theme.card, borderColor: theme.cardBorder,
+        padding: 0, width: '100%', maxWidth: 420, maxHeight: '100%', overflow: 'hidden' }]}>
         <ScrollView bounces={false} showsVerticalScrollIndicator={false} contentContainerStyle={{ padding: 17, gap: 12 }}>
-          <View style={ui.between}>
-            <View style={{ gap: 5 }}>
-              <Text accessibilityRole="header" style={[styles.white, { fontSize: 21 }]}>实时活动预览</Text>
-              <Text style={styles.label}>{rideSession ? liveActivityActive ? '骑行中 · 实时活动已开启' : '本次骑行' : '示例骑行'} · 预览不会改变车辆设置</Text>
+          <View style={[ui.row, { gap: 10 }]}>
+            <IconBadge icon={IslandIcon} colors={badges.indigo} size={36} />
+            <View style={{ gap: 5, flex: 1 }}>
+              <Text accessibilityRole="header" style={{ color: theme.ink, fontSize: 21, fontWeight: '600' }}>实时活动预览</Text>
+              <Text style={{ color: theme.textSecondary, fontSize: 12 }}>{rideSession ? liveActivityActive ? '骑行中 · 实时活动已开启' : '本次骑行' : '示例骑行'} · 预览不会改变车辆设置</Text>
             </View>
             <SpringPressable onPress={close} style={ui.round}>
-              <Text style={[styles.white, { fontSize: 15 }]}>完成</Text>
+              <Text style={{ fontSize: 16, color: theme.brand, fontWeight: '500' }}>完成</Text>
             </SpringPressable>
           </View>
 
-          <Text style={styles.caption}>灵动岛 · 紧凑</Text>
+          <Text style={caption}>灵动岛 · 紧凑</Text>
           <View style={[ui.between, styles.island, { alignSelf: 'center', width: '88%', height: 40, paddingHorizontal: 13 }]}>
             <View style={[ui.row, { gap: 4 }]}>{dot}<Text style={[styles.white, { fontSize: 11 }]}>{p.paused ? '暂停' : p.assistMode}</Text></View>
             {speed(15)}
           </View>
 
-          <Text style={styles.caption}>灵动岛 · 展开</Text>
+          <Text style={caption}>灵动岛 · 展开</Text>
           <View style={[styles.island, { padding: 19, gap: 13 }]}>
             <View style={ui.between}>
               <View style={{ gap: 4, flex: 1, paddingRight: 10 }}>
@@ -72,8 +74,8 @@ export function DynamicIslandPreview({ close }: { close: () => void }) {
             </View>
           </View>
 
-          <Text style={styles.caption}>锁屏 · 横幅</Text>
-          <View style={[ui.row, { backgroundColor: '#0F1A2EF5', borderRadius: 23, padding: 15, gap: 12 }]}>
+          <Text style={caption}>锁屏 · 横幅</Text>
+          <View style={[ui.row, { backgroundColor: '#2C2C2E', borderRadius: 26, padding: 15, gap: 12 }]}>
             <View style={{ backgroundColor: accent, width: 4, borderRadius: 2, alignSelf: 'stretch' }} />
             <View style={{ flex: 1, gap: 5 }}>
               <View style={[ui.between, { gap: 6 }]}>
@@ -93,25 +95,25 @@ export function DynamicIslandPreview({ close }: { close: () => void }) {
           <View style={[ui.row, { gap: 6, marginTop: 8 }]}>
             {ASSIST_MODES.map(({ id, color, level }) => <SpringPressable key={id} onPress={() => setMode(id)}
               accessibilityLabel={'预览 ' + id} accessibilityState={{ selected: assistMode === id }}
-              style={[ui.round, { flex: 1, borderRadius: 14, backgroundColor: assistMode === id ? '#FFFFFF' : '#FFFFFF13',
+              style={[ui.round, { flex: 1, borderRadius: 16, backgroundColor: assistMode === id ? theme.primary : theme.chipBg,
                 borderBottomWidth: 3, borderBottomColor: color }]}>
-              <Text style={[styles.white, { color: assistMode === id ? '#0F172A' : '#FFF' }]}>{id === 'OFF' ? id : level}</Text>
+              <Text style={[styles.white, { color: assistMode === id ? theme.onPrimary : theme.ink }]}>{id === 'OFF' ? id : level}</Text>
             </SpringPressable>)}
           </View>
           <SpringPressable onPress={() => setPaused(!p.paused)}
             style={[ui.row, { minHeight: 44, justifyContent: 'center', gap: 7 }]}>
-            {p.paused ? <PlayIcon color="white" size={14} /> : <PauseIcon color="white" size={14} />}
-            <Text style={styles.white}>{p.paused ? '预览骑行状态' : '预览暂停状态'}</Text>
+            {p.paused ? <PlayIcon color={theme.ink} size={14} /> : <PauseIcon color={theme.ink} size={14} />}
+            <Text style={{ color: theme.ink, fontWeight: '500', fontSize: 15 }}>{p.paused ? '预览骑行状态' : '预览暂停状态'}</Text>
           </SpringPressable>
         </ScrollView>
-      </LinearGradient>
+      </View>
     </View>
   </Modal>;
 }
 
 const styles = StyleSheet.create({
   white: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
-  label: { color: '#D0DBEA', fontSize: 12, fontWeight: '500' },
-  caption: { color: '#DDE7F3', fontSize: 12, fontWeight: '600', marginTop: 5 },
+  label: { color: '#C7C7CC', fontSize: 12, fontWeight: '500' },
+  caption: { fontSize: 13, fontWeight: '500', marginTop: 5 },
   island: { backgroundColor: '#000000', borderRadius: 32 },
 });

@@ -1,9 +1,12 @@
 import { router, type Href } from 'expo-router';
-import { useRef, useState, type ComponentType, type ReactNode } from 'react';
-import { Switch, Text, TextInput, View, type TextStyle } from 'react-native';
+import { Fragment, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { StyleSheet, TextInput, View, type TextStyle } from 'react-native';
 import { useBikeSettings } from '../store/EbikeContext';
 import { confirmAction, showMessage } from './dialogs';
-import { ChevronRightIcon, type IconProps } from './Icons';
+import type { BadgeColors } from '../theme/tokens';
+import { ChevronRightIcon, IconBadge, type IconProps } from './Icons';
+import { IOSSwitch } from './IOSSwitch';
+import { iosFont, Text } from './Typography';
 import { Card, SpringPressable, ui } from './UI';
 
 export const modes = { demo: '演示', cloud: '云端', lan: '局域网' };
@@ -19,48 +22,58 @@ export function Label({ children, style, subtle }: { children: ReactNode; style?
 
 export function Section({ title, right }: {title: string; right?: ReactNode}) {
   return <View style={[ui.between, { marginTop: 23, marginBottom: 10, paddingHorizontal: 2 }]}>
-    <Label subtle style={{ fontSize: 14, fontWeight: '700' }}>{title}</Label>{right}
+    <Label subtle style={{ fontSize: 14, fontWeight: '500' }}>{title}</Label>{right}
   </View>;
 }
 
-export function Menu({ rows, muted }: { muted?: boolean; rows: {
-  icon: ComponentType<IconProps>; title: string; subtitle?: string; value?: string;
+type MenuRow = {
+  icon: ComponentType<IconProps>; colors: BadgeColors; title: string; subtitle?: string; value?: string;
   href?: Href; tap?: () => void; toggle?: boolean; change?: (v: boolean) => void;
-}[] }) {
-  const { theme, dark } = useBikeSettings();
-  return <Card style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 }}>
-    {rows.map(({icon: Icon, title, subtitle, value, href, tap, toggle, change},i) => {
+};
+
+export function Menu({ rows }: { rows: MenuRow[] }) {
+  const { theme } = useBikeSettings();
+  return <Card style={{ padding: 0, overflow: 'hidden' }}>
+    {rows.map(({ icon, colors, title, subtitle, value, href, tap, toggle, change }, i) => {
       const Row = change ? View : SpringPressable;
-      return <Row key={title} {...(change ? {} : { onPress: href ? () => router.push(href) : tap })}
-        style={[ui.row, { paddingHorizontal: 3, gap: 10,
-          minHeight: subtitle ? 72 : 58, paddingVertical: 8, borderTopWidth: i ? 1 : 0, borderColor: theme.line }]}>
-        <View style={[ui.round,{ width:35, height:35, borderRadius:11, backgroundColor: muted ? theme.chipBg : theme.brandSoft }]}>
-          <Icon size={17} color={muted ? theme.textSecondary : dark ? '#98C8FF' : theme.brand} />
-        </View>
-        <View style={{ flex:1, gap:3 }}>
-          <Label style={{fontWeight:'700'}}>{title}</Label>
-          {!!subtitle && (change && tap
-            ? <SpringPressable onPress={tap} hitSlop={8} style={{ alignSelf: 'flex-start', paddingVertical: 3 }}>
-              <Text style={{ color: theme.brand, fontSize: 13, fontWeight: '600' }}>{subtitle}</Text>
-            </SpringPressable>
-            : <Text numberOfLines={2} style={{color:theme.textSecondary,fontSize:12,lineHeight:18}}>{subtitle}</Text>)}
-        </View>
-        {!!value && <Label subtle>{value}</Label>}
-        {change ? <Switch accessibilityLabel={title} hitSlop={8} trackColor={{ true:theme.brand }} value={toggle} onValueChange={change} />
-          : <ChevronRightIcon color={theme.textTertiary} size={15} />}
-      </Row>;
+      return <Fragment key={title}>
+        {i > 0 && <View style={{ marginLeft: 60, height: StyleSheet.hairlineWidth, backgroundColor: theme.line }} />}
+        <Row {...(change ? {} : { highlight: true, onPress: href ? () => router.push(href) : tap })}
+          style={[ui.row, { paddingHorizontal: 16, gap: 12, minHeight: subtitle ? 72 : 56, paddingVertical: 6 }]}>
+          <IconBadge icon={icon} colors={colors} />
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text style={[ui.rowTitle, { color: theme.ink }]}>{title}</Text>
+            {!!subtitle && (change && tap
+              ? <SpringPressable onPress={tap} hitSlop={8} style={{ alignSelf: 'flex-start', borderRadius: 16,
+                backgroundColor: theme.chipBg, paddingHorizontal: 10, paddingVertical: 4 }}>
+                <Text style={{ color: theme.brand, fontSize: 13, fontWeight: '500' }}>{subtitle}</Text>
+              </SpringPressable>
+              : <Text style={{ color: theme.textSecondary, fontSize: 13, lineHeight: 18 }}>{subtitle}</Text>)}
+          </View>
+          {change ? <IOSSwitch label={title} value={!!toggle} onValueChange={change} /> :
+            <View style={[ui.row, { gap: 5 }]}>
+              {!!value && <Text style={[ui.rowValue, { color: theme.textSecondary }]}>{value}</Text>}
+              <ChevronRightIcon color={theme.textTertiary} size={17} strokeWidth={2.6} />
+            </View>}
+        </Row>
+      </Fragment>;
     })}
   </Card>;
 }
 
-export function Metrics({ rows }: { rows: [string, ReactNode][] }) {
-  const {theme} = useBikeSettings();
-  return <Card style={{paddingHorizontal:16,paddingVertical:6,borderRadius:20}}>
-    {rows.map(([name,value],i) => <View key={name} style={[ui.between,{ minHeight:44, gap:6,
-      borderTopWidth:i ? 1 : 0,borderColor:theme.line }]}>
-      <Label subtle style={{fontSize:13}}>{name}</Label>
-      <Label style={{...ui.digits,flexShrink:1,textAlign:'right'}}>{value}</Label>
-    </View>)}
+type Metric = [name: string, value: ReactNode, icon?: ComponentType<IconProps>, colors?: BadgeColors];
+
+export function Metrics({ rows }: { rows: Metric[] }) {
+  const { theme } = useBikeSettings();
+  return <Card style={{ paddingHorizontal: 16, paddingVertical: 4 }}>
+    {rows.map(([name, value, icon, colors], i) => <Fragment key={name}>
+      {i > 0 && <View style={{ height: StyleSheet.hairlineWidth, marginLeft: icon ? 44 : 0, backgroundColor: theme.line }} />}
+      <View style={[ui.row, { gap: 12, minHeight: icon ? 54 : 44 }]}>
+        {icon && colors && <IconBadge icon={icon} colors={colors} />}
+        <Text style={[icon ? ui.rowTitle : { fontSize: 13 }, { color: icon ? theme.ink : theme.textSecondary, flex: 1 }]}>{name}</Text>
+        <Text style={[ui.digits, ui.rowValue, { flexShrink: 1, color: icon ? theme.textSecondary : theme.ink }]}>{value}</Text>
+      </View>
+    </Fragment>)}
   </Card>;
 }
 
@@ -72,9 +85,9 @@ export function Action({ label, onPress, disabled, tone = 'soft', grow }: {
   return <SpringPressable accessibilityRole="button" disabled={disabled} hitSlop={3} onPress={onPress}
     style={{ flexGrow:grow ? 1 : 0, opacity:disabled ? 0.44 : 1,
       paddingHorizontal:tone === 'link' ? 3 : 12, minHeight:44, minWidth:44,
-      alignItems:'center',justifyContent:'center',borderRadius:11,
+      alignItems:'center',justifyContent:'center',borderRadius:16,
       backgroundColor:tone === 'danger' ? '#C6373B' : tone === 'main' ? theme.brand : tone === 'link' ? 'transparent' : theme.brandSoft }}>
-    <Text style={{color:solid ? '#FFF' : dark ? '#A2CEFF' : theme.brand, fontWeight:'700', fontSize:13}}>{label}</Text>
+    <Text style={{color:solid ? '#FFF' : dark ? '#A2CEFF' : theme.brand, fontWeight:'600', fontSize:14}}>{label}</Text>
   </SpringPressable>;
 }
 
@@ -93,14 +106,13 @@ export function Field({ label, value, change, placeholder }: {
     <Label subtle>{label}</Label>
     <TextInput value={value} accessibilityLabel={label} onChangeText={v => change(v.replace(',','.'))}
       keyboardType="decimal-pad" placeholder={placeholder} placeholderTextColor={theme.textTertiary}
-      style={{padding:10, minHeight:44, fontWeight:'600', color:theme.ink, backgroundColor:theme.chipBg, borderRadius:10}} />
+      style={{fontFamily:iosFont, padding:10, minHeight:44, fontWeight:'600', color:theme.ink, backgroundColor:theme.chipBg, borderRadius:16}} />
   </View>;
 }
 
 export function Toggle({ label, value, change }: { label:string; value:boolean; change:(v:boolean)=>void }) {
-  const {theme} = useBikeSettings();
-  return <View style={ui.between}><Label>{label}</Label>
-    <Switch accessibilityLabel={label} hitSlop={8} value={value} onValueChange={change} trackColor={{true:theme.brand}} />
+  return <View style={ui.between}><Label style={{ flexShrink: 1 }}>{label}</Label>
+    <IOSSwitch label={label} value={value} onValueChange={change} />
   </View>;
 }
 

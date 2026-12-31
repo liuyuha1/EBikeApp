@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { ActivityIndicator, Text, type ViewStyle } from 'react-native';
+import { ActivityIndicator, type ViewStyle } from 'react-native';
 import { useBikeSettings } from '../store/EbikeContext';
 import { HeadlightIcon } from './Icons';
+import { Text } from './Typography';
 import { SpringPressable, ui, useToast } from './UI';
 
 export function HeadlightButton({ style, color, label = false }: { style: ViewStyle; color: string; label?: boolean }) {
@@ -16,7 +17,7 @@ export function HeadlightButton({ style, color, label = false }: { style: ViewSt
       setBusy(false);
       toast(result.message);
     }} style={[ui.row, style, headlightOn && { backgroundColor: '#FFE1A2', borderColor: '#FFC25B' }]}>
-    {busy ? <ActivityIndicator color={tint} size="small" style={{ width: 23 }} /> : <HeadlightIcon color={tint} size={23} />}
-    {label && <Text style={{ color: tint, fontWeight: '700', fontSize: 15 }}>大灯</Text>}
+    {busy ? <ActivityIndicator color={tint} size="small" style={{ width: 23 }} /> : <HeadlightIcon color={label && !headlightOn ? '#FF9F0A' : tint} size={23} />}
+    {label && <Text style={{ color: tint, fontWeight: '600', fontSize: 15 }}>大灯</Text>}
   </SpringPressable>;
 }

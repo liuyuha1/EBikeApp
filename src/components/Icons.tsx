@@ -1,4 +1,20 @@
+import { LinearGradient } from 'expo-linear-gradient';
+import type { ComponentType } from 'react';
+import { StyleSheet } from 'react-native';
+import type { BadgeColors } from '../theme/tokens';
 import Svg, { Path, Rect } from 'react-native-svg';
+
+export function IconBadge({ icon: Icon, colors, size = 32 }: {
+  icon: ComponentType<IconProps>; colors: BadgeColors; size?: number;
+}) {
+  return <LinearGradient colors={colors} style={{
+    width: size, height: size, borderRadius: size * 9 / 32, borderCurve: 'continuous',
+    alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.22)',
+  }}>
+    <Icon size={size * 0.65} color="#FFFFFF" strokeWidth={2.15} />
+  </LinearGradient>;
+}
 
 export type IconProps = { size?: number; color?: string; strokeWidth?: number };
 function icon(d: string, filled = false) {
@@ -11,11 +27,18 @@ function icon(d: string, filled = false) {
   };
 }
 
-export const HomeIcon = icon('M3 10 12 2l9 8v10a1 1 0 0 1-1 1h-5v-8H9v8H4a1 1 0 0 1-1-1Z');
+export const HomeIcon = icon('M2 10.7 10.7 3a2 2 0 0 1 2.6 0l8.7 7.7M4.3 9v10a2 2 0 0 0 2 2h3v-6.2c0-.8.5-1.3 1.3-1.3h2.8c.8 0 1.3.5 1.3 1.3V21h3a2 2 0 0 0 2-2V9');
 export const BikeIcon = icon('M9 17a4 4 0 1 1-8 0 4 4 0 1 1 8 0m14 0a4 4 0 1 1-8 0 4 4 0 1 1 8 0M5 17l5-9h6l-4 9H5m7 0L8 6H6m13 11L15 4h-3');
 export const WrenchIcon = icon('M21 6a6 6 0 0 1-7.6 7.6L6 21a2.2 2.2 0 0 1-3-3l7.4-7.4A6 6 0 0 1 18 3l-4 4 3 3Z');
-export const UserIcon = icon('M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1');
+export const UserIcon = icon('M16.1 6.9a4.1 4.1 0 1 1-8.2 0 4.1 4.1 0 0 1 8.2 0M3.8 19.6c0-3.2 3.7-5.9 8.2-5.9s8.2 2.7 8.2 5.9c0 .9-.5 1.4-1.4 1.4H5.2c-.9 0-1.4-.5-1.4-1.4Z');
 export const GearIcon = icon('M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915 M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0');
+export const CheckIcon = icon('m4.8 12.3 4.7 4.9L19.5 6.8');
+export const RulerIcon = icon('M2.6 14.9 14.9 2.6a1.7 1.7 0 0 1 2.4 0l4.1 4.1a1.7 1.7 0 0 1 0 2.4L9.1 21.4a1.7 1.7 0 0 1-2.4 0l-4.1-4.1a1.7 1.7 0 0 1 0-2.4ZM6 11.5l2.6 2.6M9 8.5l1.6 1.6M12 5.5l2.6 2.6');
+export const AppearanceIcon = icon('M12 2.6a9.4 9.4 0 1 0 0 18.8 9.4 9.4 0 0 0 0-18.8Zm0 0v18.8a9.4 9.4 0 0 1 0-18.8Z', true);
+export const NavigationIcon = icon('M3 11.2 21 3l-8.2 18-1.7-8.1Z', true);
+export const IslandIcon = icon('M8 2h8q3 0 3 3v14q0 3-3 3H8q-3 0-3-3V5q0-3 3-3ZM10 5.5h4M10 19h4');
+export const MotionIcon = icon('M9 4.7a7.5 7.5 0 1 1 0 14.6M3 8h6m-8 4h6m-4 4h6M18 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0');
+export const SparklesIcon = icon('M10 4c1.1 6.2 2 7.2 8 8.5-6 1.2-6.9 2.3-8 8.5-1.3-6.2-2.1-7.3-8-8.5 5.9-1.3 6.7-2.3 8-8.5ZM19 2v5m-2.5-2.5h5', true);
 export const PlusIcon = icon('M12 4v16M4 12h16');
 export const ChevronLeftIcon = icon('m15 5-7 7 7 7');
 export const ChevronRightIcon = icon('m9 5 7 7-7 7');
@@ -25,7 +48,7 @@ export const TerminalIcon = icon('M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-
 export const ShieldCheckIcon = icon('M12 2 3.5 5.5V11q0 7 8.5 11 8.5-4 8.5-11V5.5ZM8 12l2.7 2.7L16 9.3');
 export const PauseIcon = icon('M7 5h3v14H7zM14 5h3v14h-3z', true);
 export const PencilIcon = icon('m15 5 4 4M4 16 17 3a2 2 0 0 1 3 0l1 1a2 2 0 0 1 0 3L8 20l-5 1Z');
-export const MountainIcon = icon('M2 20 10 4l4 8 3-5 5 13ZM7 10l2 2 2-2 3 3');
+export const MountainIcon = icon('M1.8 19.4 9.1 5.1a1 1 0 0 1 1.8 0l4.5 8.8 2.3-4.2 4.5 9.7H1.8ZM6.6 10.1l2.2 1.8L11 10l2.5 1.6');
 export const SunIcon = icon('M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5');
 
 export function SignalBars({ level, color }: { level: 0 | 1 | 2 | 3 | 4; color: string }) {

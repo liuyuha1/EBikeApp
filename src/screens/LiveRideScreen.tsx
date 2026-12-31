@@ -3,7 +3,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Redirect, router, useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, {
   cancelAnimation, Easing, FadeInDown, FadeOutUp, useAnimatedStyle, useFrameCallback,
   useSharedValue, withRepeat, withTiming, type FrameInfo,
@@ -17,6 +17,7 @@ import {
   MountainIcon, PauseIcon, SignalBars, SquareIcon, ThermometerIcon, WifiIcon, WindIcon,
 } from '../components/Icons';
 import { RideAirflowSkia } from '../components/RideAirflowSkia';
+import { Text } from '../components/Typography';
 import { backHome, SpringPressable, ui, useToast } from '../components/UI';
 import { useBikeSettings, useEbike } from '../store/EbikeContext';
 import { distanceIn, durationText } from '../store/ride';
@@ -151,7 +152,8 @@ export default function LiveRideScreen() {
       text: '结束骑行', onPress: () => { setFinished(true); endRide(); router.replace('/details'); },
     }, '继续骑行');
   }
-  return <View style={{ flex: 1, backgroundColor: sky, overflow: 'hidden' }}>
+  return <Animated.View entering={Platform.OS === 'web' && !reduceMotion ? FadeInDown.duration(210) : undefined}
+    style={{ flex: 1, backgroundColor: sky, overflow: 'hidden' }}>
     {focused && <StatusBar style={night ? 'light' : 'dark'} />}
     {prefs.keepAwake && <KeepAwakeGuard />}
     <Backdrop key={String(reduceMotion)} index={scene.sceneIndex} paused={paused || !focused} still={reduceMotion} />
@@ -163,7 +165,7 @@ export default function LiveRideScreen() {
       width: '100%', maxWidth: 600, alignSelf: 'center',
     }}>
       <View style={[ui.row, { gap: width < 360 ? 5 : 9, minHeight: 46 }]}>
-        <SpringPressable onPress={backHome} accessibilityLabel="返回首页并保留骑行" style={[ui.round, { marginLeft: -8 }]}>
+        <SpringPressable onPress={backHome} nudge={-3} accessibilityLabel="返回首页并保留骑行" style={[ui.round, { marginLeft: -8 }]}>
           <ChevronLeftIcon color={ink} size={26} />
         </SpringPressable>
         <StatusDot paused={paused} color={paused ? ink : night ? '#73F0CA' : '#007653'} />
@@ -235,7 +237,7 @@ export default function LiveRideScreen() {
         </SpringPressable>
       </View>
     </ScrollView>
-  </View>;
+  </Animated.View>;
 }
 
 const styles = StyleSheet.create({

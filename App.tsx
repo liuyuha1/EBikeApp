@@ -11,10 +11,10 @@ function Navigation() {
     <>
       <StatusBar style={dark ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.pageBgTop },
-        animation: reduceMotion ? 'none' : 'default' }}>
+        animation: reduceMotion ? 'none' : 'ios_from_right', gestureEnabled: true, fullScreenGestureEnabled: true }}>
         <Stack.Screen name="index" options={{ gestureEnabled: false }} />
         <Stack.Screen name="(tabs)" options={{ animation: reduceMotion ? 'none' : 'fade' }} />
-        <Stack.Screen name="ride" options={{ gestureEnabled: false }} />
+        <Stack.Screen name="ride" options={{ gestureEnabled: false, animation: reduceMotion ? 'none' : 'fade_from_bottom' }} />
       </Stack>
     </>
   );
