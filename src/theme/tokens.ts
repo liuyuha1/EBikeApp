@@ -10,7 +10,7 @@ export const darkTheme: Theme = {
   textSecondary: '#94A3B8', textTertiary: '#64748B', line: '#223149', chipBg: '#1C2A40',
 };
 export const accents = {
-  OFF: '#8593A6', ECO: '#0BA578', NORM: '#3386EF', SPORT: '#F08B29', TURBO: '#EE5353', SMART: '#9274EC',
+  OFF: '#64748B', ECO: '#10B981', NORM: '#2563EB', SPORT: '#F59E0B', TURBO: '#EF4444', SMART: '#6366F1',
 };
 export type AssistMode = keyof typeof accents;
 export type SceneTone = 'night' | 'day' | 'warm';

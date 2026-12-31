@@ -31,7 +31,19 @@
     },
     "plugins": [
       "expo-router",
-      "./plugins/withBikeHttp"
+      "./plugins/withBikeHttp",
+      "./plugins/withRideStorage",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "用于记录您的真实骑行路线、海拔爬升与区间配速。",
+          "locationAlwaysAndWhenInUsePermission": "用于在锁屏或切换其他应用时持续记录骑行路线并更新灵动岛车速。",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": false,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ],
+      "./plugins/withLiveActivity"
     ]
   }
 }

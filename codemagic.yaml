@@ -23,6 +23,9 @@ workflows:
       - name: Expo Prebuild (iOS)
         script: npx expo prebuild --platform ios --clean --no-install
 
+      - name: Verify Live Activity target and permissions
+        script: node tests/verify-ios-project.cjs
+
       - name: Install CocoaPods
         script: |
           cd ios
@@ -53,6 +56,7 @@ workflows:
           cd ios
           APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
           test -d "$APP_PATH"
+          test -d "$APP_PATH/PlugIns/EBikeLiveActivityExtension.appex"
           mkdir -p dist/Payload
           cp -R "$APP_PATH" dist/Payload/
           cd dist

@@ -13,9 +13,11 @@
     "expo-keep-awake": "~58.0.4",
     "expo-linear-gradient": "~58.0.4",
     "expo-linking": "~58.0.18",
+    "expo-location": "~58.0.24",
     "expo-router": "~58.1.2",
     "expo-status-bar": "~58.0.6",
     "expo-system-ui": "~58.0.7",
+    "expo-task-manager": "~58.0.17",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.2",
@@ -35,7 +37,7 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
-    "test": "tsc --ignoreConfig --module node16 --target es2022 --types node --strict --skipLibCheck --rootDir . --outDir .expo/tests tests/pass1.test.ts tests/pass2.test.ts tests/pass3.test.ts && node --test .expo/tests/tests/pass1.test.js .expo/tests/tests/pass2.test.js .expo/tests/tests/pass3.test.js",
+    "test": "tsc --ignoreConfig --module node16 --target es2022 --types node --strict --skipLibCheck --rootDir . --outDir .expo/tests tests/pass1.test.ts tests/pass2.test.ts tests/pass3.test.ts tests/pass4.test.ts && node --test .expo/tests/tests/pass1.test.js .expo/tests/tests/pass2.test.js .expo/tests/tests/pass3.test.js .expo/tests/tests/pass4.test.js",
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",

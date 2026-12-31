@@ -29,9 +29,9 @@ export function Menu({ rows, muted }: { muted?: boolean; rows: {
 }[] }) {
   const { theme, dark } = useBikeSettings();
   return <Card style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 }}>
-    {rows.map(({icon: Icon, title, subtitle, value, href, tap, toggle, change},i) =>
-      <SpringPressable key={title} disabled={!!change} accessible={!change} accessibilityRole={change ? undefined : 'button'}
-        onPress={href ? () => router.push(href) : tap}
+    {rows.map(({icon: Icon, title, subtitle, value, href, tap, toggle, change},i) => {
+      const Row = change ? View : SpringPressable;
+      return <Row key={title} {...(change ? {} : { onPress: href ? () => router.push(href) : tap })}
         style={[ui.row, { paddingHorizontal: 3, gap: 10,
           minHeight: subtitle ? 72 : 58, paddingVertical: 8, borderTopWidth: i ? 1 : 0, borderColor: theme.line }]}>
         <View style={[ui.round,{ width:35, height:35, borderRadius:11, backgroundColor: muted ? theme.chipBg : theme.brandSoft }]}>
@@ -39,12 +39,17 @@ export function Menu({ rows, muted }: { muted?: boolean; rows: {
         </View>
         <View style={{ flex:1, gap:3 }}>
           <Label style={{fontWeight:'700'}}>{title}</Label>
-          {!!subtitle && <Text numberOfLines={2} style={{color:theme.textSecondary,fontSize:12,lineHeight:18}}>{subtitle}</Text>}
+          {!!subtitle && (change && tap
+            ? <SpringPressable onPress={tap} hitSlop={8} style={{ alignSelf: 'flex-start', paddingVertical: 3 }}>
+              <Text style={{ color: theme.brand, fontSize: 13, fontWeight: '600' }}>{subtitle}</Text>
+            </SpringPressable>
+            : <Text numberOfLines={2} style={{color:theme.textSecondary,fontSize:12,lineHeight:18}}>{subtitle}</Text>)}
         </View>
         {!!value && <Label subtle>{value}</Label>}
         {change ? <Switch accessibilityLabel={title} hitSlop={8} trackColor={{ true:theme.brand }} value={toggle} onValueChange={change} />
           : <ChevronRightIcon color={theme.textTertiary} size={15} />}
-      </SpringPressable>)}
+      </Row>;
+    })}
   </Card>;
 }
 

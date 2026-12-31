@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type PropsWithChildren, type RefObject } from 'react';
+import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type PropsWithChildren, type RefObject } from 'react';
 import { AppState, useColorScheme } from 'react-native';
 import { useReducedMotion, useSharedValue, withTiming, Easing, type SharedValue } from 'react-native-reanimated';
 import {
@@ -10,7 +10,12 @@ import {
 import { darkTheme, lightTheme, modeFor, type AssistMode, type Theme } from '../theme/tokens';
 import { currentFaults, riderFault } from '../protocol/engineering';
 import { DemoConsole } from './demoConsole';
-import { advanceRide, idle, newRide, reading, Simulator, type Reading, type RideSession } from './ride';
+import { advanceRide, finishRide, idle, newRide, reading, recordGpsSample, Simulator, withGpsSpeed,
+  type GpsSample, type Reading, type RideSession } from './ride';
+import { startGpsWatch, type GpsStatus } from './gpsTracker';
+import { RideStorage } from './rideStorage';
+import { buildLiveActivityPayload, RideActivityController } from './liveActivity';
+import { startRideLiveActivity, endRideLiveActivity, updateRideLiveActivity } from '../../modules/ebike-live-activity';
 
 export interface Preferences {
   connectionMode: 'lan' | 'cloud' | 'demo';
@@ -22,6 +27,8 @@ export interface Preferences {
   sceneryEnabled: boolean;
   reducedMotion: boolean;
   keepAwake: boolean;
+  gpsEnabled: boolean;
+  liveActivityEnabled: boolean;
   wheelCircMm: number;
   motorGearRatio: number;
   headlightOn: boolean;
@@ -34,10 +41,9 @@ export interface Preferences {
 const defaults: Preferences = {
   connectionMode: 'demo', lanUrl: 'http://192.168.0.135:18082', cloudUrl: 'http://156.233.233.7',
   themeMode: 'system', unit: 'km', airflowEnabled: true, sceneryEnabled: true, reducedMotion: false,
-  keepAwake: true, wheelCircMm: 2198, motorGearRatio: 5, headlightOn: false,
+  keepAwake: true, gpsEnabled: true, liveActivityEnabled: true, wheelCircMm: 2198, motorGearRatio: 5, headlightOn: false,
   vehicleName: '我的自行车', assistMode: 'SPORT', totalOdoKm: 0, rideHistory: [],
 };
-const storageKey = '@motinova/preferences/v1';
 const taskNames = ['status', 'ctrl', 'fw', 'vch', 'limits', 'cal', 'probe', 'paramid', 'ota', 'diag', 'webtest'];
 
 type Feedback = { ok: boolean; message: string; ownedByDisplay?: boolean };
@@ -63,6 +69,8 @@ interface Controls {
   endRide: () => void;
 }
 interface LiveState extends Partial<Tasks> {
+  gpsStatus: GpsStatus;
+  liveActivityActive: boolean;
   samples?: Partial<Record<SignalKey, number>>;
   faultLog?: string[];
   telemetry: Reading;
@@ -72,7 +80,9 @@ interface LiveState extends Partial<Tasks> {
 }
 
 const ControlsContext = createContext<Controls | null>(null);
-const LiveContext = createContext<LiveState>({ telemetry: idle, rideSession: null, connected: false, streaming: false });
+const initialLive: LiveState = { telemetry: idle, rideSession: null, connected: false, streaming: false,
+  gpsStatus: 'off', liveActivityActive: false };
+const LiveContext = createContext<LiveState>(initialLive);
 
 export function useBikeSettings() {
   const value = useContext(ControlsContext);
@@ -89,11 +99,17 @@ function snapshot(ride: RideSession | null) {
 
 export function EbikeProvider({ children }: PropsWithChildren) {
   const [prefs, setPrefs] = useState(defaults);
+  const [storage] = useState(() => new RideStorage(AsyncStorage));
   const [ready, setReady] = useState(false);
-  const [live, setLive] = useState<LiveState>({ telemetry: idle, rideSession: null, connected: false, streaming: false });
+  const [live, setLive] = useState<LiveState>(initialLive);
   const [ring] = useState(() => new TelemetryRingBuffer());
   const ringRef = useRef(ring);
   const session = useRef<RideSession | null>(null);
+  const gpsStatus = useRef<GpsStatus>('off');
+  const [activity] = useState(() => new RideActivityController({
+    start: startRideLiveActivity, update: updateRideLiveActivity, end: endRideLiveActivity,
+  }));
+  const refreshTick = useRef<((sample?: GpsSample) => boolean) | null>(null);
   const [sim] = useState(() => new Simulator());
   const liveSpeedShared = useSharedValue(0);
   const system = useColorScheme();
@@ -103,19 +119,53 @@ export function EbikeProvider({ children }: PropsWithChildren) {
   const api = useMemo(() => connectionMode === 'demo' ? null :
     new EbikeApiClient(connectionMode === 'lan' ? lanUrl : cloudUrl), [connectionMode, lanUrl, cloudUrl]);
 
+  const watching = api && prefs.gpsEnabled && !live.rideSession?.paused ? live.rideSession?.startedAt : undefined;
+  const acceptFix = useEffectEvent((sample: GpsSample) => {
+    const ride = session.current;
+    if (!ride || !prefs.gpsEnabled || ride.paused || ride.simulated || ride.startedAt !== watching) return false;
+    return refreshTick.current?.(sample) ?? false;
+  });
+  useEffect(() => {
+    if (watching == null) return;
+    const abort = new AbortController();
+    const current = session.current;
+    const watch = startGpsWatch(acceptFix, status => { gpsStatus.current = status; }, abort.signal);
+    return () => {
+      abort.abort();
+      if (current) delete current.gps;
+      gpsStatus.current = 'off';
+      void watch.then(stop => stop());
+    };
+  }, [watching]);
+
+  // A lock-screen GPS delivery may be the only JS execution time we get.
+  // Publish directly in that window, sharing the foreground throttle.
+  const publishBackground = useEffectEvent((ride: RideSession, data: Reading) => {
+    if (prefs.liveActivityEnabled) void activity.publish(buildLiveActivityPayload(prefs, ride, data));
+  });
+
+  useEffect(() => {
+    if (prefs.liveActivityEnabled && live.rideSession) {
+      void activity.publish(buildLiveActivityPayload(prefs, live.rideSession, live.telemetry));
+    } else {
+      void activity.stop();
+    }
+  }, [activity, prefs, live.rideSession, live.telemetry]);
+  useEffect(() => () => { void activity.stop(); }, [activity]);
+
   useEffect(() => {
     let active = true;
-    AsyncStorage.getItem(storageKey).then(raw => {
-      if (active && raw) setPrefs({ ...defaults, ...JSON.parse(raw) });
+    storage.load(defaults).then(saved => {
+      if (active) setPrefs(saved);
     }).catch(error => console.warn('Preference load failed', error)).finally(() => {
       if (active) setReady(true);
     });
     return () => { active = false; };
-  }, []);
+  }, [storage]);
   useEffect(() => {
-    if (ready) AsyncStorage.setItem(storageKey, JSON.stringify(prefs))
+    if (ready) storage.save(prefs)
       .catch(error => console.warn('Preference save failed', error));
-  }, [ready, prefs]);
+  }, [ready, prefs, storage]);
 
   const updatePrefs = useCallback((changes: Partial<Preferences>) => {
     setPrefs(prev => ({ ...prev, ...changes }));
@@ -420,9 +470,9 @@ export function EbikeProvider({ children }: PropsWithChildren) {
     let previous = Date.now();
     let lastTasks: Partial<Tasks> | undefined;
     let lastActive = false;
-    const tick = () => {
+    const tick = (sample?: GpsSample) => {
       const now = Date.now();
-      const dt = Math.min(0.5, Math.max(0, (now - previous) / 1000));
+      const dt = Math.max(0, (now - previous) / 1000);
       previous = now;
       const ride = session.current;
       if (!api) {
@@ -443,14 +493,14 @@ export function EbikeProvider({ children }: PropsWithChildren) {
       const freshStat = connected && now - lastCtrl.current < 4000;
       const active = !!ride || streaming || freshStat;
       // No repeated home-screen renders while the simulator or socket is idle.
-      if (!active && !lastActive && lastTasks === tasks.current) return;
+      if (!active && !lastActive && lastTasks === tasks.current) return false;
       lastTasks = tasks.current;
       lastActive = active;
       let telemetry = idle;
       if (api && connected) {
         const s = streaming ? signals.current : {};
         const ctrl = tasks.current.ctrl;
-        const resolved = resolveLiveSpeed(s, streaming || freshStat ? ctrl : undefined, wheelCircMm, motorGearRatio);
+        const resolved = resolveLiveSpeed(s, freshStat ? ctrl : undefined, wheelCircMm, motorGearRatio);
         const vbus = s.vbus ?? ctrl?.vbus_v ?? 0;
         telemetry = reading({
           speed: resolved.speed, hasWheel: resolved.hasSpeed,
@@ -458,20 +508,35 @@ export function EbikeProvider({ children }: PropsWithChildren) {
           temp: s.temp_c ?? null, cadence: s.cadence ?? 0, hz: streaming ? packetHz.current : 0, source: 'live',
         }, assistMode);
       } else if (!api) {
-        telemetry = sim.sample(assistMode, ride?.paused ? 0 : dt, !!ride);
+        telemetry = sim.sample(assistMode, ride?.paused ? 0 : Math.min(dt, 0.5), !!ride);
       }
-      if (ride) advanceRide(ride, telemetry, assistMode, dt);
+      let accepted = false;
+      if (ride) {
+        const wheelStreaming = connected && streaming && Number.isFinite(signals.current.wheel_kmh);
+        const controllerReading = telemetry;
+        if (api && prefs.gpsEnabled) telemetry = withGpsSpeed(controllerReading, ride, wheelStreaming, now);
+        advanceRide(ride, telemetry, assistMode, ride.gps ? dt : Math.min(0.5, dt));
+        if (sample && recordGpsSample(ride, sample, assistMode)) {
+          accepted = true;
+          telemetry = withGpsSpeed(controllerReading, ride, wheelStreaming, now);
+          ride.maxSpeed = Math.max(ride.maxSpeed, telemetry.speed);
+          if (AppState.currentState === 'background') publishBackground(ride, telemetry);
+        }
+      }
       const speed = ride?.paused ? 0 : telemetry.speed;
       liveSpeedShared.set(reduceMotion || !speed ? speed : withTiming(speed, { duration: 100, easing: Easing.linear }));
       setLive({ ...tasks.current, telemetry, rideSession: snapshot(ride),
+        gpsStatus: gpsStatus.current, liveActivityActive: activity.isActive,
         faultLog: faultLog.current, samples: streaming ? signals.current : undefined,
         connected, streaming });
+      return accepted;
     };
     tick();
+    refreshTick.current = tick;
     const timer = setInterval(tick, 100);
-    return () => clearInterval(timer);
+    return () => { refreshTick.current = null; clearInterval(timer); };
   }, [api, assistMode, demo, liveSpeedShared, ready, reduceMotion, sim, syncController, online,
-    headlightOn, updatePrefs, wheelCircMm, motorGearRatio]);
+    headlightOn, updatePrefs, wheelCircMm, motorGearRatio, prefs.gpsEnabled, activity]);
 
   const startRide = useCallback(() => {
     if (scopeCustomChannels.current) nextChannelAttempt.current = 0;
@@ -492,12 +557,14 @@ export function EbikeProvider({ children }: PropsWithChildren) {
     const ride = snapshot(session.current);
     if (!ride) return;
     session.current = null;
-    setLive(prev => ({ ...prev, rideSession: null }));
+    finishRide(ride);
+    void activity.stop();
+    setLive(prev => ({ ...prev, rideSession: null, gpsStatus: 'off', liveActivityActive: false }));
     setPrefs(prev => ({
       ...prev, totalOdoKm: prev.totalOdoKm + (ride.simulated ? 0 : ride.distance),
       rideHistory: [ride, ...prev.rideHistory].slice(0, 50),
     }));
-  }, []);
+  }, [activity]);
 
   const controls = useMemo(() => ({
     prefs, ready, theme: dark ? darkTheme : lightTheme, dark, reduceMotion, updatePrefs,

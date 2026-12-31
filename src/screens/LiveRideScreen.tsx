@@ -14,7 +14,7 @@ import { confirmAction } from '../components/dialogs';
 import { HeadlightButton } from '../components/HeadlightButton';
 import {
   ActivityIcon, BatteryIcon, ChevronDownIcon, ChevronLeftIcon, ClockIcon, MapPinIcon,
-  PauseIcon, SignalBars, SquareIcon, ThermometerIcon, WifiIcon, WindIcon,
+  MountainIcon, PauseIcon, SignalBars, SquareIcon, ThermometerIcon, WifiIcon, WindIcon,
 } from '../components/Icons';
 import { RideAirflowSkia } from '../components/RideAirflowSkia';
 import { backHome, SpringPressable, ui, useToast } from '../components/UI';
@@ -122,7 +122,7 @@ const GearSwitcher = memo(function GearSwitcher({ count, tone }: { count: 3 | 5;
 
 export default function LiveRideScreen() {
   const { prefs, updatePrefs, liveSpeedShared, telemetry: t, rideSession: ride, reduceMotion, samples,
-    togglePause, endRide, streaming, ready, connected, api, limits } = useEbike();
+    togglePause, endRide, streaming, ready, connected, api, limits, gpsStatus } = useEbike();
   const { height, width } = useWindowDimensions();
   const { top, bottom } = useSafeAreaInsets();
   const focused = useIsFocused();
@@ -138,7 +138,7 @@ export default function LiveRideScreen() {
   const night = scene.tone === 'night';
   const paused = ride.paused;
   const wind = airflowEnabled && !reduceMotion;
-  const speed = connected || streaming ? (t.hasWheel ? distanceIn(paused ? 0 : t.speed, unit).toFixed(1) : '0.0') : '—';
+  const speed = connected || streaming || t.usingGps ? distanceIn(paused ? 0 : t.speed, unit).toFixed(1) : '—';
   const stats = [
     [MapPinIcon, '距离', distanceIn(ride.distance, unit).toFixed(2), unit],
     [ClockIcon, '时长', durationText(ride.duration), ''],
@@ -170,10 +170,14 @@ export default function LiveRideScreen() {
         <Text numberOfLines={1} adjustsFontSizeToFit style={{ flex: 1, fontSize: 16, color: ink, fontWeight: '700' }}>
           {paused ? '已暂停' : '骑行中'}
         </Text>
-        <View style={[ui.row, { gap: 3 }]}>
+        {gpsStatus === 'locked' && !paused && <View accessibilityLabel="GPS 已定位"
+          style={{ backgroundColor: surface, paddingHorizontal: 7, paddingVertical: 4, borderRadius: 12 }}>
+          <Text style={{ color: night ? '#73F0CA' : '#007653', fontSize: 10, fontWeight: '800' }}>GPS</Text>
+        </View>}
+        {(width >= 360 || gpsStatus !== 'locked') && <View style={[ui.row, { gap: 3 }]}>
           <ThermometerIcon color={ink} size={17} />
           <Text maxFontSizeMultiplier={1.15} style={[ui.digits, { color: ink, fontSize: 13 }]}>{t.temp == null ? '—' : t.temp.toFixed(0)}°C</Text>
-        </View>
+        </View>}
         <View accessible accessibilityLabel={connected ? '已连接' : '未连接'} style={{ opacity: connected ? 1 : 0.38 }}>
           <WifiIcon size={19} color={ink} />
         </View>
@@ -190,6 +194,11 @@ export default function LiveRideScreen() {
         }]}>{speed}</Text>
         <View style={[ui.row, { gap: 10, height: 34 }]}>
           <Text style={{ color: ink, fontSize: 18, fontWeight: '600', letterSpacing: 1 }}>{unit}/h</Text>
+          {!paused && (ride.elevationGainM ?? 0) >= 1 && <View style={[ui.row, { gap: 4, borderRadius: 15,
+            backgroundColor: surface, paddingHorizontal: 10, paddingVertical: 5 }]}>
+            <MountainIcon color={ink} size={15} />
+            <Text style={[ui.digits, { color: ink, fontSize: 12 }]}>+{Math.round(ride.elevationGainM ?? 0)} m</Text>
+          </View>}
           {paused && <View style={[ui.row, styles.glass, { gap: 4, backgroundColor: surface, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 17 }]}>
             <PauseIcon color={ink} size={13} /><Text style={{ color: ink, fontSize: 12, fontWeight: '600' }}>已暂停 · 轻触继续</Text>
           </View>}

@@ -1,6 +1,7 @@
 import { useRef, useState, type ComponentRef } from 'react';
 import { ScrollView, Text, TextInput, View } from 'react-native';
-import { ActivityIcon, BikeIcon, GearIcon, MountainIcon, PencilIcon, PlayIcon, ShieldCheckIcon, SlidersIcon, SunIcon, WifiIcon, WindIcon } from '../components/Icons';
+import { ActivityIcon, BikeIcon, GearIcon, MapPinIcon, MountainIcon, PencilIcon, PlayIcon, ShieldCheckIcon, SlidersIcon, SunIcon, WifiIcon, WindIcon } from '../components/Icons';
+import { DynamicIslandPreview } from '../components/DynamicIslandPreview';
 import { Menu, scroll, Section } from '../components/Care';
 import { Card, Header, Page, SpringPressable, ui } from '../components/UI';
 import { useBikeSettings, type Preferences } from '../store/EbikeContext';
@@ -8,10 +9,11 @@ import { useBikeSettings, type Preferences } from '../store/EbikeContext';
 const themes = ['system', 'light', 'dark'] as const;
 export default function ProfileScreen() {
   const { theme, prefs, updatePrefs } = useBikeSettings();
-  const [name, setName] = useState(prefs.vehicleName);
+  const [name, setName] = useState<string>();
+  const [preview, setPreview] = useState(false);
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const idx = themes.indexOf(prefs.themeMode);
-  const toggle = (key: keyof Pick<Preferences, 'airflowEnabled' | 'sceneryEnabled' | 'reducedMotion' | 'keepAwake'>) =>
+  const toggle = (key: keyof Pick<Preferences, 'airflowEnabled' | 'sceneryEnabled' | 'reducedMotion' | 'keepAwake' | 'gpsEnabled' | 'liveActivityEnabled'>) =>
     ({ toggle: prefs[key], change: (v: boolean) => updatePrefs({ [key]: v }) });
   return <Page tab>
     <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
@@ -22,11 +24,11 @@ export default function ProfileScreen() {
           <BikeIcon color={theme.brand} size={29} />
         </View>
         <View style={{ flex: 1, paddingBottom: 5 }}>
-          <TextInput ref={input} value={name} onChangeText={setName} maxLength={32} selectTextOnFocus
-            accessibilityLabel="车辆名称" returnKeyType="done" onEndEditing={({ nativeEvent }) => {
-              const vehicleName = nativeEvent.text.trim() || prefs.vehicleName;
-              setName(vehicleName);
-              updatePrefs({ vehicleName });
+          <TextInput ref={input} value={name ?? prefs.vehicleName} onChangeText={setName} maxLength={32} selectTextOnFocus
+            accessibilityLabel="车辆名称" returnKeyType="done" onBlur={() => {
+              const vehicleName = name?.trim();
+              setName(undefined);
+              if (vehicleName && vehicleName !== prefs.vehicleName) updatePrefs({ vehicleName });
             }} style={{ color: theme.ink, padding: 0, minHeight: 44, fontSize: 20, fontWeight: '800' }} />
           <Text style={{ color: theme.textSecondary, fontSize: 12 }}>轻触名称即可编辑</Text>
         </View>
@@ -41,6 +43,9 @@ export default function ProfileScreen() {
         { icon: SlidersIcon, title: '里程单位', value: prefs.unit === 'km' ? '公制 km' : '英制 mi',
           tap: () => updatePrefs({ unit: prefs.unit === 'km' ? 'mi' : 'km' }) },
         { icon: SunIcon, title: '骑行时屏幕常亮', ...toggle('keepAwake') },
+        { icon: MapPinIcon, title: 'GPS 轨迹与海拔记录', subtitle: '实车骑行时使用定位', ...toggle('gpsEnabled') },
+        { icon: ActivityIcon, title: '灵动岛与锁屏实时活动', subtitle: '预览效果', tap: () => { input.current?.blur(); setPreview(true); },
+          ...toggle('liveActivityEnabled') },
       ]} />
       <Section title="外观与动效" />
       <Menu rows={[
@@ -55,5 +60,6 @@ export default function ProfileScreen() {
         Motinova Companion · v1.1
       </Text>
     </ScrollView>
+    {preview && <DynamicIslandPreview close={() => setPreview(false)} />}
   </Page>;
 }
